@@ -1,20 +1,67 @@
-const { validationResult } = require("express-validator");
+const { body } = require("express-validator");
 
-const validate = (req, res, next) => {
-  const errors = validationResult(req);
+const registerValidator = [
+  body("firstName")
+    .trim()
+    .notEmpty()
+    .withMessage("First name is required")
+    .isLength({ max: 50 })
+    .withMessage("First name cannot exceed 50 characters"),
 
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: "Validation failed",
-      errors: errors.array().map((error) => ({
-        field: error.path,
-        message: error.msg,
-      })),
-    });
-  }
+  body("lastName")
+    .trim()
+    .notEmpty()
+    .withMessage("Last name is required")
+    .isLength({ max: 50 })
+    .withMessage("Last name cannot exceed 50 characters"),
 
-  next();
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .normalizeEmail(),
+
+  body("password")
+    .isString()
+    .withMessage("Password must be a string")
+    .isLength({ min: 8 })
+    .withMessage("Password must contain at least 8 characters"),
+
+  body("phone")
+    .optional({ values: "falsy" })
+    .trim()
+    .isMobilePhone("any")
+    .withMessage("Enter a valid phone number"),
+];
+
+const loginValidator = [
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .normalizeEmail(),
+
+  body("password")
+    .notEmpty()
+    .withMessage("Password is required"),
+];
+
+const resendVerificationValidator = [
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .normalizeEmail(),
+];
+
+module.exports = {
+  registerValidator,
+  loginValidator,
+  resendVerificationValidator,
 };
-
-module.exports = validate;

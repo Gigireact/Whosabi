@@ -1,7 +1,8 @@
-
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
+
+const authRoutes = require("./routes/auth.routes");
 
 const app = express();
 
@@ -18,6 +19,9 @@ app.use(express.urlencoded({ extended: true }));
 
 // HTTP request logging
 app.use(morgan("dev"));
+
+// API routes
+app.use("/api/v1/auth", authRoutes);
 
 // Health check
 app.get("/", (req, res) => {
