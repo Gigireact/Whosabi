@@ -1,0 +1,19 @@
+
+<%
+const body = `
+  <h2>Hello ${firstName},</h2>
+  <p>Welcome to WhoSabi!</p>
+  <p>Please verify your email address by clicking the button below.</p>
+
+  <div style="text-align: center; margin: 30px 0;">
+    <a href="${verificationUrl}"
+       style="background: #16a34a; color: white; padding: 14px 25px; text-decoration: none; border-radius: 6px;">
+      Verify Email
+    </a>
+  </div>
+
+  <p>If you did not create a WhoSabi account, you can ignore this email.</p>
+`;
+%>
+
+<%- include("base", { title: "Verify your email", body }) %>

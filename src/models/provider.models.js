@@ -1,0 +1,110 @@
+
+const mongoose = require("mongoose");
+
+const providerSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      unique: true,
+    },
+
+    businessName: {
+      type: String,
+      trim: true,
+      required: true,
+    },
+
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      required: true,
+    },
+
+    location: {
+      country: {
+        type: String,
+        default: "Nigeria",
+      },
+
+      state: {
+        type: String,
+        required: true,
+      },
+
+      city: {
+        type: String,
+        required: true,
+      },
+
+      area: {
+        type: String,
+        trim: true,
+      },
+    },
+
+    experience: {
+      type: Number,
+      min: 0,
+      required: true,
+    },
+
+    skills: {
+      type: [String],
+      default: [],
+    },
+
+    categories: {
+      type: [String],
+      default: [],
+    },
+
+    verificationStatus: {
+      type: String,
+      enum: ["draft", "pending", "approved", "rejected", "suspended"],
+      default: "draft",
+    },
+
+    verificationReason: {
+      type: String,
+      default: "",
+    },
+
+    isAvailable: {
+      type: Boolean,
+      default: true,
+    },
+
+    averageRating: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+
+    totalReviews: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// Index for provider discovery
+providerSchema.index({
+  "location.state": 1,
+  "location.city": 1,
+});
+
+providerSchema.index({
+  verificationStatus: 1,
+});
+
+const Provider = mongoose.model("Provider", providerSchema);
+
+module.exports = Provider;
