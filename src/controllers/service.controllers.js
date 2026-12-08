@@ -286,10 +286,48 @@ const escapeRegex = (value) => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 };
 
+
+const getPublicService = async (req, res) => {
+  try {
+    const service = await Service.findOne({
+      _id: req.params.serviceId,
+      isActive: true,
+    }).populate({
+      path: "provider",
+      match: { verificationStatus: "approved" },
+      select:
+        "businessName bio location experience skills categories averageRating totalReviews isAvailable",
+    });
+
+    // Also handles services belonging to unapproved providers
+    if (!service || !service.provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Service not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Service retrieved successfully.",
+      data: { service },
+    });
+  } catch (error) {
+    console.error("Get public service error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve service.",
+    });
+  }
+};
+
+
 module.exports = {
   createService,
   getMyServices,
   updateService,
   deleteService,
   getPublicServices,
+  getPublicService,
 };
