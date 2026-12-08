@@ -50,6 +50,29 @@ const loginValidator = [
     .withMessage("Password is required"),
 ];
 
+const forgotPasswordValidator = [
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .normalizeEmail(),
+];
+
+const resetPasswordValidator = [
+  body("token")
+    .trim()
+    .notEmpty()
+    .withMessage("Reset token is required"),
+
+  body("password")
+    .isString()
+    .withMessage("Password must be a string")
+    .isLength({ min: 8 })
+    .withMessage("Password must contain at least 8 characters"),
+];
+
 const resendVerificationValidator = [
   body("email")
     .trim()
@@ -64,4 +87,6 @@ module.exports = {
   registerValidator,
   loginValidator,
   resendVerificationValidator,
+  forgotPasswordValidator,
+  resetPasswordValidator,
 };

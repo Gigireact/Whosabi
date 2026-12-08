@@ -1,7 +1,7 @@
-
 const crypto = require("crypto");
 const User = require("../models/user.models");
 const sendEmail = require("../helpers/sendEmail");
+const RefreshToken = require("../models/refreshToken.models");
 
 // Register a new user
 const register = async (req, res) => {
@@ -34,8 +34,7 @@ const register = async (req, res) => {
       emailVerificationExpires: Date.now() + 24 * 60 * 60 * 1000,
     });
 
-    const verificationUrl =
-      `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
+    const verificationUrl = `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
 
     try {
       await sendEmail({
@@ -58,7 +57,8 @@ const register = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Registration successful. Please check your email to verify your account.",
+      message:
+        "Registration successful. Please check your email to verify your account.",
     });
   } catch (error) {
     console.error("Registration error:", error);
@@ -82,10 +82,7 @@ const verifyEmail = async (req, res) => {
       });
     }
 
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(token)
-      .digest("hex");
+    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
     const user = await User.findOne({
       emailVerificationToken: hashedToken,
@@ -118,7 +115,6 @@ const verifyEmail = async (req, res) => {
     });
   }
 };
-
 
 const jwt = require("jsonwebtoken");
 
@@ -172,7 +168,7 @@ const login = async (req, res) => {
       process.env.JWT_ACCESS_SECRET,
       {
         expiresIn: process.env.JWT_ACCESS_EXPIRES || "15m",
-      }
+      },
     );
 
     // Generate refresh token
@@ -183,8 +179,24 @@ const login = async (req, res) => {
       process.env.JWT_REFRESH_SECRET,
       {
         expiresIn: process.env.JWT_REFRESH_EXPIRES || "7d",
-      }
+      },
     );
+
+    // Hash refresh token before storing it
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(refreshToken)
+      .digest("hex");
+
+    // Decode token to get its expiry date
+    const decodedToken = jwt.decode(refreshToken);
+
+    // Save refresh token in database
+    await RefreshToken.create({
+      user: user._id,
+      tokenHash,
+      expiresAt: new Date(decodedToken.exp * 1000),
+    });
 
     // Update last login
     user.lastLogin = new Date();
@@ -217,6 +229,337 @@ const login = async (req, res) => {
 };
 
 
+const refreshAccessToken = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Refresh token is required.",
+      });
+    }
+
+    // Verify the refresh token
+    let decoded;
+
+    try {
+      decoded = jwt.verify(
+        refreshToken,
+        process.env.JWT_REFRESH_SECRET
+      );
+    } catch (error) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired refresh token.",
+      });
+    }
+
+    // Hash the submitted token to find its database record
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(refreshToken)
+      .digest("hex");
+
+    const storedToken = await RefreshToken.findOne({ tokenHash });
+
+    if (!storedToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token is not recognized.",
+      });
+    }
+
+    // Detect reuse of a previously revoked token
+    if (storedToken.revokedAt) {
+      await RefreshToken.updateMany(
+        { user: storedToken.user, revokedAt: null },
+        { revokedAt: new Date() }
+      );
+
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token reuse detected. Please log in again.",
+      });
+    }
+
+    if (storedToken.expiresAt <= new Date()) {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token has expired. Please log in again.",
+      });
+    }
+
+    // Confirm token belongs to an active user
+    const user = await User.findById(decoded.id);
+
+    if (!user || !user.isActive || !user.isEmailVerified) {
+      return res.status(401).json({
+        success: false,
+        message: "User account is unavailable. Please log in again.",
+      });
+    }
+
+    // Generate new access token
+    const newAccessToken = jwt.sign(
+      {
+        id: user._id,
+        role: user.role,
+      },
+      process.env.JWT_ACCESS_SECRET,
+      {
+        expiresIn: process.env.JWT_ACCESS_EXPIRES || "15m",
+      }
+    );
+
+    // Generate new refresh token
+    const newRefreshToken = jwt.sign(
+      {
+        id: user._id,
+      },
+      process.env.JWT_REFRESH_SECRET,
+      {
+        expiresIn: process.env.JWT_REFRESH_EXPIRES || "7d",
+      }
+    );
+
+    const newTokenHash = crypto
+      .createHash("sha256")
+      .update(newRefreshToken)
+      .digest("hex");
+
+    const decodedNewToken = jwt.decode(newRefreshToken);
+
+    // Atomically revoke the old token.
+    // This prevents two simultaneous requests from rotating it twice.
+    const revokedToken = await RefreshToken.findOneAndUpdate(
+      {
+        _id: storedToken._id,
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+      },
+      {
+        revokedAt: new Date(),
+        replacedByToken: newTokenHash,
+      },
+      { new: true }
+    );
+
+    if (!revokedToken) {
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token has already been used. Please log in again.",
+      });
+    }
+
+    // Store the replacement refresh token
+    await RefreshToken.create({
+      user: user._id,
+      tokenHash: newTokenHash,
+      expiresAt: new Date(decodedNewToken.exp * 1000),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Access token refreshed successfully.",
+      data: {
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+      },
+    });
+  } catch (error) {
+    console.error("Refresh token error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to refresh token.",
+    });
+  }
+};
+
+
+const logout = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({
+        success: false,
+        message: "Refresh token is required.",
+      });
+    }
+
+    // Hash the refresh token to find its database record
+    const tokenHash = crypto
+      .createHash("sha256")
+      .update(refreshToken)
+      .digest("hex");
+
+    // Revoke this particular session
+    const storedToken = await RefreshToken.findOneAndUpdate(
+      {
+        tokenHash,
+        revokedAt: null,
+      },
+      {
+        revokedAt: new Date(),
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: storedToken
+        ? "Logged out successfully."
+        : "You are already logged out.",
+    });
+  } catch (error) {
+    console.error("Logout error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to log out.",
+    });
+  }
+};
+
+
+const forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    // Always return a generic response to prevent email enumeration
+    const genericResponse = {
+      success: true,
+      message:
+        "If an account exists with this email, a password reset link will be sent.",
+    };
+
+    const user = await User.findOne({ email });
+
+    if (!user || !user.isActive) {
+      return res.status(200).json(genericResponse);
+    }
+
+    // Generate a secure reset token
+    const resetToken = crypto.randomBytes(32).toString("hex");
+
+    // Hash token before storing it
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(resetToken)
+      .digest("hex");
+
+    // Save token with a 15-minute expiry
+    user.passwordResetToken = hashedToken;
+    user.passwordResetExpires = Date.now() + 15 * 60 * 1000;
+
+    await user.save();
+
+    // Create reset link
+    const resetUrl =
+      `${process.env.CLIENT_URL}/reset-password?token=${resetToken}`;
+
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: "Reset your WhoSabi password",
+        template: "passwordReset.ejs",
+        data: {
+          firstName: user.firstName,
+          resetUrl,
+        },
+      });
+    } catch (emailError) {
+      // Clear the token if the email could not be sent
+      user.passwordResetToken = undefined;
+      user.passwordResetExpires = undefined;
+
+      await user.save();
+
+      throw emailError;
+    }
+
+    return res.status(200).json(genericResponse);
+  } catch (error) {
+    console.error("Forgot password error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process password reset request.",
+    });
+  }
+};
+
+
+const resetPassword = async (req, res) => {
+  try {
+    const { token, password } = req.body;
+
+    if (!token || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Reset token and new password are required.",
+      });
+    }
+
+    // Hash the token to compare with the stored hash
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    // Find user with a valid, unexpired reset token
+    const user = await User.findOne({
+      passwordResetToken: hashedToken,
+      passwordResetExpires: { $gt: Date.now() },
+    }).select(
+      "+passwordResetToken +passwordResetExpires"
+    );
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired password reset link.",
+      });
+    }
+
+    // Update password
+    user.password = password;
+
+    // Clear reset token so it cannot be reused
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+
+    await user.save();
+
+    // Revoke all existing refresh tokens for security
+    await RefreshToken.updateMany(
+      {
+        user: user._id,
+        revokedAt: null,
+      },
+      {
+        revokedAt: new Date(),
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successfully. Please log in with your new password.",
+    });
+  } catch (error) {
+    console.error("Reset password error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to reset password.",
+    });
+  }
+};
+
+
+
+
 const resendVerificationEmail = async (req, res) => {
   try {
     const { email } = req.body;
@@ -247,8 +590,7 @@ const resendVerificationEmail = async (req, res) => {
     await user.save();
 
     // Create the verification link
-    const verificationUrl =
-      `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
+    const verificationUrl = `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
 
     // Send the new verification email
     await sendEmail({
@@ -275,11 +617,13 @@ const resendVerificationEmail = async (req, res) => {
   }
 };
 
-
-
 module.exports = {
   register,
   verifyEmail,
   login,
   resendVerificationEmail,
+  refreshAccessToken,
+  logout,
+  forgotPassword,
+  resetPassword,
 };

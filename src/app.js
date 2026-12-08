@@ -3,6 +3,8 @@ const cors = require("cors");
 const morgan = require("morgan");
 
 const authRoutes = require("./routes/auth.routes");
+const userRoutes = require("./routes/user.routes");
+const providerRoutes = require("./routes/provider.routes");
 
 const app = express();
 
@@ -22,6 +24,8 @@ app.use(morgan("dev"));
 
 // API routes
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/providers", providerRoutes);
 
 // Health check
 app.get("/", (req, res) => {
