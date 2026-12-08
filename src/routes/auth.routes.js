@@ -7,7 +7,9 @@ const {
   login,
   resendVerificationEmail,
   refreshAccessToken,
-  logout
+  logout,
+  forgotPassword,
+  resetPassword,
 } = require("../controllers/auth.controllers");
 
 const {
