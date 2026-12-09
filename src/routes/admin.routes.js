@@ -12,7 +12,8 @@ const {
   getUserById,
   deactivateUser,
   reactivateUser,
-  getReports
+  getReports,
+  updateReportStatus,
 } = require("../controllers/admin.controllers");
 
 const { protect } = require("../middlewares/auth");
@@ -37,5 +38,6 @@ router.patch("/users/:userId/reactivate", reactivateUser);
 
 // Content moderation
 router.get("/reports", getReports);
+router.patch("/reports/:reportId/status", updateReportStatus);
 
 module.exports = router;

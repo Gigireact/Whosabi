@@ -27,6 +27,11 @@ const portfolioSchema = new mongoose.Schema(
       required: true,
     },
 
+    cloudinaryPublicId: {
+      type: String,
+      required: true,
+    },
+
     category: {
       type: String,
       trim: true,

@@ -509,6 +509,85 @@ const getReports = async (req, res) => {
 };
 
 
+const updateReportStatus = async (req, res) => {
+  try {
+    const { reportId } = req.params;
+    const { status, adminNotes } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(reportId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid report ID.",
+      });
+    }
+
+    const allowedStatuses = [
+      "under_review",
+      "resolved",
+      "dismissed",
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid report status.",
+      });
+    }
+
+    if (
+      adminNotes !== undefined &&
+      (typeof adminNotes !== "string" || adminNotes.trim().length > 2000)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin notes must not exceed 2000 characters.",
+      });
+    }
+
+    const report = await Report.findById(reportId);
+
+    if (!report) {
+      return res.status(404).json({
+        success: false,
+        message: "Report not found.",
+      });
+    }
+
+    if (["resolved", "dismissed"].includes(report.status)) {
+      return res.status(400).json({
+        success: false,
+        message: "This report has already been closed.",
+      });
+    }
+
+    report.status = status;
+
+    if (adminNotes !== undefined) {
+      report.adminNotes = adminNotes.trim();
+    }
+
+    report.reviewedBy = req.user._id;
+    report.reviewedAt = new Date();
+
+    await report.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Report status updated successfully.",
+      report,
+    });
+  } catch (error) {
+    console.error("Update report status error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update report status.",
+    });
+  }
+};
+
+
+
 
 module.exports = {
   getPendingVerifications,
@@ -521,4 +600,5 @@ module.exports = {
   deactivateUser,
   reactivateUser,
   getReports,
+  updateReportStatus,
 };
