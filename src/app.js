@@ -7,6 +7,8 @@ const userRoutes = require("./routes/user.routes");
 const providerRoutes = require("./routes/provider.routes");
 const serviceRoutes = require("./routes/service.routes");
 const bookingRoutes = require("./routes/booking.routes");
+const adminRoutes = require("./routes/admin.routes");
+const reportRoutes = require("./routes/report.routes");
 
 const app = express();
 
@@ -30,6 +32,8 @@ app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/providers", providerRoutes);
 app.use("/api/v1/services", serviceRoutes);
 app.use("/api/v1/bookings", bookingRoutes);
+app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/reports", reportRoutes);
 
 // Health check
 app.get("/", (req, res) => {

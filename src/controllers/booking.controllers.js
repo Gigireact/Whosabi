@@ -94,6 +94,535 @@ const createBooking = async (req, res) => {
   }
 };
 
+
+// Get all bookings made by the logged-in client
+const getMyBookings = async (req, res) => {
+  try {
+    const bookings = await Booking.find({
+      client: req.user._id,
+    })
+      .populate("service", "title description category price pricingType")
+      .populate(
+        "provider",
+        "businessName bio location verificationStatus"
+      )
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      message: "Your bookings retrieved successfully.",
+      results: bookings.length,
+      data: { bookings },
+    });
+  } catch (error) {
+    console.error("Get my bookings error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve your bookings.",
+    });
+  }
+};
+
+
+const getProviderBookings = async (req, res) => {
+  try {
+    // Find the provider profile belonging to the logged-in user
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    // Retrieve bookings belonging to this provider
+    const bookings = await Booking.find({
+      provider: provider._id,
+    })
+      .populate("client", "firstName lastName email phone")
+      .populate("service", "title description category price pricingType")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      message: "Provider bookings retrieved successfully.",
+      results: bookings.length,
+      data: { bookings },
+    });
+  } catch (error) {
+    console.error("Get provider bookings error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve provider bookings.",
+    });
+  }
+};
+
+
+
+const respondToBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { action, agreedPrice } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    if (!["accepted", "rejected"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Action must be accepted or rejected.",
+      });
+    }
+
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      provider: provider._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    if (booking.status !== "pending") {
+      return res.status(409).json({
+        success: false,
+        message: "This booking has already been processed.",
+      });
+    }
+
+    if (action === "accepted") {
+      const { pricingType, price } = booking.serviceSnapshot;
+
+      if (pricingType === "fixed") {
+        booking.agreedPrice = price;
+      } else {
+        if (
+          agreedPrice === undefined ||
+          agreedPrice === null ||
+          agreedPrice === "" ||
+          !Number.isFinite(Number(agreedPrice)) ||
+          Number(agreedPrice) < 0
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid agreed price.",
+          });
+        }
+
+        const finalPrice = Number(agreedPrice);
+
+        if (
+          pricingType === "starting_from" &&
+          finalPrice < price
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: `Agreed price cannot be below the starting price of ${price}.`,
+          });
+        }
+
+        booking.agreedPrice = finalPrice;
+      }
+    }
+
+    booking.status = action;
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Booking ${action} successfully.`,
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Respond to booking error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process booking response.",
+    });
+  }
+};
+
+
+const cancelBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { reason } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    if (
+      !reason ||
+      typeof reason !== "string" ||
+      !reason.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a cancellation reason.",
+      });
+    }
+
+    if (reason.trim().length > 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Cancellation reason cannot exceed 500 characters.",
+      });
+    }
+
+    const booking = await Booking.findById(bookingId);
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    // Check whether the logged-in user is the client
+    const isClient =
+      booking.client.toString() === req.user._id.toString();
+
+    // Check whether the logged-in user owns the provider profile
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    const isProvider =
+      provider &&
+      booking.provider.toString() === provider._id.toString();
+
+    if (!isClient && !isProvider) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to cancel this booking.",
+      });
+    }
+
+    // Only pending or accepted bookings can be cancelled
+    if (!["pending", "accepted"].includes(booking.status)) {
+      return res.status(409).json({
+        success: false,
+        message: "This booking can no longer be cancelled directly.",
+      });
+    }
+
+    booking.status = "cancelled";
+    booking.cancellationReason = reason.trim();
+    booking.cancelledBy = req.user._id;
+    booking.cancelledAt = new Date();
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking cancelled successfully.",
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Cancel booking error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to cancel booking.",
+    });
+  }
+};
+
+
+const startBooking = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    // Find the provider profile
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    // Find booking belonging to this provider
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      provider: provider._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    // Only accepted bookings can be started
+    if (booking.status !== "accepted") {
+      return res.status(409).json({
+        success: false,
+        message: "Only accepted bookings can be started.",
+      });
+    }
+
+    booking.status = "in_progress";
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Work has started successfully.",
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Start booking error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to start booking.",
+    });
+  }
+};
+
+
+const markBookingCompleted = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    // Find provider profile
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    // Find booking belonging to this provider
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      provider: provider._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    // Only work in progress can be marked as completed
+    if (booking.status !== "in_progress") {
+      return res.status(409).json({
+        success: false,
+        message: "Only bookings in progress can be marked as completed.",
+      });
+    }
+
+    // Await client confirmation
+    booking.status = "awaiting_client_confirmation";
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Work marked as completed. Awaiting client confirmation.",
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Mark booking completed error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to mark booking as completed.",
+    });
+  }
+};
+
+
+const confirmBookingCompletion = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    // Find the booking belonging to the logged-in client
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      client: req.user._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    // Only bookings awaiting confirmation can be confirmed
+    if (booking.status !== "awaiting_client_confirmation") {
+      return res.status(409).json({
+        success: false,
+        message: "This booking is not awaiting your confirmation.",
+      });
+    }
+
+    booking.status = "completed";
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking completion confirmed successfully.",
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Confirm booking completion error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to confirm booking completion.",
+    });
+  }
+};
+
+
+const raiseBookingDispute = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { reason } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    if (
+      typeof reason !== "string" ||
+      !reason.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a dispute reason.",
+      });
+    }
+
+    if (reason.trim().length > 1000) {
+      return res.status(400).json({
+        success: false,
+        message: "Dispute reason cannot exceed 1000 characters.",
+      });
+    }
+
+    // Only the client who created the booking can raise a dispute
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      client: req.user._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    // Only bookings awaiting client confirmation can be disputed
+    if (booking.status !== "awaiting_client_confirmation") {
+      return res.status(409).json({
+        success: false,
+        message: "This booking cannot be disputed at this stage.",
+      });
+    }
+
+    booking.status = "disputed";
+    booking.disputeReason = reason.trim();
+    booking.disputedBy = req.user._id;
+    booking.disputedAt = new Date();
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Dispute submitted successfully. Awaiting admin review.",
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Raise booking dispute error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to submit booking dispute.",
+    });
+  }
+};
+
+
+
+
+
 module.exports = {
   createBooking,
+  getMyBookings,
+  getProviderBookings,
+  respondToBooking,
+  cancelBooking,
+  startBooking,
+  markBookingCompleted,
+  confirmBookingCompletion,
+  raiseBookingDispute,
 };

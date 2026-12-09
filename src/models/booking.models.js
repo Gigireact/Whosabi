@@ -57,23 +57,78 @@ const bookingSchema = new mongoose.Schema(
       default: null,
     },
 
+    
     status: {
       type: String,
       enum: [
         "pending",
         "accepted",
         "rejected",
-        "cancelled",
+        "in_progress",
+        "awaiting_client_confirmation",
         "completed",
+        "cancelled",
+        "disputed",
       ],
       default: "pending",
     },
+
 
     cancellationReason: {
       type: String,
       trim: true,
       maxlength: 500,
     },
+
+
+    disputeReason: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: null,
+    },
+
+    disputedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    disputedAt: {
+      type: Date,
+      default: null,
+    },
+
+    disputeStatus: {
+      type: String,
+      enum: ["open", "under_review", "resolved"],
+      default: null,
+    },
+
+    disputeOutcome: {
+      type: String,
+      enum: ["client_favor", "provider_favor", "mutual_agreement"],
+      default: null,
+    },
+
+    adminNotes: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: null,
+    },
+
+    resolvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    resolvedAt: {
+      type: Date,
+      default: null,
+    },
+
 
     cancelledBy: {
       type: mongoose.Schema.Types.ObjectId,
