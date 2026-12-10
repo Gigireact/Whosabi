@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Review = require("../models/review.models");
 const Booking = require("../models/booking.models");
 const Provider = require("../models/provider.models");
+const createNotification = require("../helpers/createNotification");
 
 // POST /api/v1/reviews
 const createReview = async (req, res) => {
@@ -30,6 +31,7 @@ const createReview = async (req, res) => {
     }
 
     const booking = await Booking.findById(bookingId);
+
 
     if (!booking) {
       return res.status(404).json({
@@ -93,6 +95,16 @@ const createReview = async (req, res) => {
         totalReviews: ratingStats[0].totalReviews,
       });
     }
+
+    // Notify the provider about the new review
+    await createNotification({
+      recipient: booking.provider
+        ? (await Provider.findById(booking.provider).select("user"))?.user
+        : null,
+      title: "New Review Received",
+      message: `A client has left you a ${rating}-star review.`,
+      type: "review_received",
+    });
 
     return res.status(201).json({
       success: true,

@@ -6,6 +6,7 @@ const {
   getMyBookings,
   getProviderBookings,
   respondToBooking,
+  confirmBookingPrice,
   cancelBooking,
   startBooking,
   markBookingCompleted,
@@ -21,6 +22,7 @@ router.post("/", protect, createBooking);
 router.get("/my-bookings", protect, getMyBookings);
 router.get("/provider-bookings", protect, getProviderBookings);
 router.patch("/:bookingId/respond", protect, respondToBooking);
+router.patch("/:bookingId/confirm-price", protect, confirmBookingPrice);
 router.patch("/:bookingId/cancel", protect, cancelBooking);
 router.patch("/:bookingId/start", protect, startBooking);
 router.patch("/:bookingId/complete", protect, markBookingCompleted);

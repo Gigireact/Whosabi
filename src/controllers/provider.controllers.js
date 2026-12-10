@@ -3,8 +3,17 @@ const Provider = require("../models/provider.models");
 // Create provider profile
 const createProviderProfile = async (req, res) => {
   try {
-    const { businessName, bio, location, experience, skills, categories } =
+    const { businessName, bio, location, experience, skills, categories, providerCategory } =
       req.body;
+
+
+    if (!["artisan", "digital_freelancer"].includes(providerCategory)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select either artisan or digital_freelancer.",
+      });
+    }
+
 
     // Check if the user already has a provider profile
     const existingProvider = await Provider.findOne({
@@ -26,6 +35,7 @@ const createProviderProfile = async (req, res) => {
       experience,
       skills,
       categories,
+      providerCategory,
       verificationStatus: "draft",
     });
 
@@ -82,6 +92,7 @@ const updateMyProviderProfile = async (req, res) => {
       experience,
       skills,
       categories,
+      providerCategory,
       isAvailable,
     } = req.body;
 
@@ -93,6 +104,16 @@ const updateMyProviderProfile = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Provider profile not found.",
+      });
+    }
+
+    if (
+      req.body.providerCategory !== undefined &&
+      !["artisan", "digital_freelancer"].includes(req.body.providerCategory)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Provider category must be artisan or digital_freelancer.",
       });
     }
 
@@ -121,6 +142,10 @@ const updateMyProviderProfile = async (req, res) => {
 
     if (categories !== undefined) {
       provider.categories = categories;
+    }
+
+    if (providerCategory !== undefined) {
+      provider.providerCategory = providerCategory;
     }
 
     if (isAvailable !== undefined) {

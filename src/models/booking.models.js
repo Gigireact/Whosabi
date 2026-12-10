@@ -62,6 +62,7 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       enum: [
         "pending",
+        "awaiting_client_price_confirmation",
         "accepted",
         "rejected",
         "in_progress",

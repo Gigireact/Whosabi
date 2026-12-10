@@ -61,6 +61,15 @@ const providerSchema = new mongoose.Schema(
       default: [],
     },
 
+    providerCategory: {
+      type: String,
+      enum: ["artisan", "digital_freelancer"],
+      required: true,
+      lowercase: true,
+      trim: true,
+    },
+
+
     verificationStatus: {
       type: String,
       enum: ["draft", "pending", "approved", "rejected", "suspended"],

@@ -1,6 +1,12 @@
 const Service = require("../models/service.models");
 const Provider = require("../models/provider.models");
 
+
+// Escape special regex characters in user search input
+const escapeRegex = (value) => {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
 // Create a service
 const createService = async (req, res) => {
   try {
@@ -195,15 +201,44 @@ const deleteService = async (req, res) => {
   }
 };
 
+
 const getPublicServices = async (req, res) => {
   try {
-    const { category, search, state, city, page = 1, limit = 10 } = req.query;
+    const {
+      category,
+      providerCategory,
+      search,
+      state,
+      city,
+      page = 1,
+      limit = 10,
+    } = req.query;
+
+    // Validate the provider category if supplied
+    if (
+      providerCategory &&
+      !["artisan", "digital_freelancer"].includes(
+        providerCategory.toLowerCase(),
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Provider category must be artisan or digital_freelancer.",
+      });
+    }
 
     // Find only approved providers
     const providerFilter = {
       verificationStatus: "approved",
     };
 
+    // Filter by Artisan or Digital Freelancer
+    if (providerCategory) {
+      providerFilter.providerCategory = providerCategory.toLowerCase();
+    }
+
+    // Filter providers by state
     if (state) {
       providerFilter["location.state"] = new RegExp(
         `^${escapeRegex(state)}$`,
@@ -211,6 +246,7 @@ const getPublicServices = async (req, res) => {
       );
     }
 
+    // Filter providers by city
     if (city) {
       providerFilter["location.city"] = new RegExp(
         `^${escapeRegex(city)}$`,
@@ -228,10 +264,15 @@ const getPublicServices = async (req, res) => {
       isActive: true,
     };
 
+    // Filter by the service's category
     if (category) {
-      serviceFilter.category = new RegExp(`^${escapeRegex(category)}$`, "i");
+      serviceFilter.category = new RegExp(
+        `^${escapeRegex(category)}$`,
+        "i",
+      );
     }
 
+    // Search service title and description
     if (search) {
       const searchRegex = new RegExp(escapeRegex(search), "i");
 
@@ -241,6 +282,7 @@ const getPublicServices = async (req, res) => {
       ];
     }
 
+    // Pagination
     const pageNumber = Math.max(1, parseInt(page, 10) || 1);
     const limitNumber = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
 
@@ -250,7 +292,7 @@ const getPublicServices = async (req, res) => {
       Service.find(serviceFilter)
         .populate(
           "provider",
-          "businessName bio location averageRating totalReviews",
+          "businessName bio location providerCategory averageRating totalReviews",
         )
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -281,11 +323,6 @@ const getPublicServices = async (req, res) => {
   }
 };
 
-// Escape special regex characters in user search input
-const escapeRegex = (value) => {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-};
-
 
 const getPublicService = async (req, res) => {
   try {
@@ -296,8 +333,8 @@ const getPublicService = async (req, res) => {
       path: "provider",
       match: { verificationStatus: "approved" },
       select:
-        "businessName bio location experience skills categories averageRating totalReviews isAvailable",
-    });
+       "businessName bio location experience skills categories providerCategory averageRating totalReviews isAvailable",
+      });
 
     // Also handles services belonging to unapproved providers
     if (!service || !service.provider) {

@@ -94,7 +94,6 @@ const createBooking = async (req, res) => {
       message: "Booking request submitted successfully.",
       data: { booking },
     });
-
   } catch (error) {
     console.error("Create booking error:", error);
 
@@ -105,7 +104,6 @@ const createBooking = async (req, res) => {
   }
 };
 
-
 // Get all bookings made by the logged-in client
 const getMyBookings = async (req, res) => {
   try {
@@ -113,10 +111,7 @@ const getMyBookings = async (req, res) => {
       client: req.user._id,
     })
       .populate("service", "title description category price pricingType")
-      .populate(
-        "provider",
-        "businessName bio location verificationStatus"
-      )
+      .populate("provider", "businessName bio location verificationStatus")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -134,7 +129,6 @@ const getMyBookings = async (req, res) => {
     });
   }
 };
-
 
 const getProviderBookings = async (req, res) => {
   try {
@@ -173,8 +167,6 @@ const getProviderBookings = async (req, res) => {
     });
   }
 };
-
-
 
 const respondToBooking = async (req, res) => {
   try {
@@ -225,12 +217,33 @@ const respondToBooking = async (req, res) => {
       });
     }
 
-    if (action === "accepted") {
+    let notificationTitle;
+    let notificationMessage;
+    let notificationType;
+    let responseMessage;
+
+    if (action === "rejected") {
+      booking.status = "rejected";
+
+      notificationTitle = "Booking Rejected";
+      notificationMessage =
+        "Your service provider has rejected your booking request.";
+      notificationType = "booking_rejected";
+      responseMessage = "Booking rejected successfully.";
+    } else {
       const { pricingType, price } = booking.serviceSnapshot;
 
       if (pricingType === "fixed") {
+        // Fixed-price services can be accepted immediately.
         booking.agreedPrice = price;
+        booking.status = "accepted";
+
+        notificationTitle = "Booking Accepted";
+        notificationMessage = `Your booking has been accepted at the listed price of ₦${price}.`;
+        notificationType = "booking_accepted";
+        responseMessage = "Booking accepted successfully.";
       } else {
+        // Variable-price services require client approval.
         if (
           agreedPrice === undefined ||
           agreedPrice === null ||
@@ -240,70 +253,44 @@ const respondToBooking = async (req, res) => {
         ) {
           return res.status(400).json({
             success: false,
-            message: "Please provide a valid agreed price.",
+            message: "Please provide a valid proposed price.",
           });
         }
 
         const finalPrice = Number(agreedPrice);
 
-        if (
-          pricingType === "starting_from" &&
-          finalPrice < price
-        ) {
+        if (pricingType === "starting_from" && finalPrice < price) {
           return res.status(400).json({
             success: false,
-            message: `Agreed price cannot be below the starting price of ${price}.`,
+            message: `Proposed price cannot be below the starting price of ₦${price}.`,
           });
         }
 
         booking.agreedPrice = finalPrice;
+        booking.status = "awaiting_client_price_confirmation";
+
+        notificationTitle = "Price Proposal Received";
+        notificationMessage = `Your service provider has proposed ₦${finalPrice} for this booking. Please review and approve or decline the proposed price before work can begin.`;
+        notificationType = "booking_price_proposed";
+        responseMessage =
+          "Price proposed successfully. Awaiting client approval.";
       }
     }
 
-    booking.status = action;
     await booking.save();
 
-
-    // Notify the client about the provider's response
+    // Notify the client about the provider's response.
     await createNotification({
       recipient: booking.client,
-      title: action === "accepted"
-        ? "Booking Accepted"
-        : "Booking Rejected",
-      message: action === "accepted"
-        ? "Your service provider has accepted your booking request."
-        : "Your service provider has rejected your booking request.",
-      type: action === "accepted"
-        ? "booking_accepted"
-        : "booking_rejected",
+      title: notificationTitle,
+      message: notificationMessage,
+      type: notificationType,
       relatedBooking: booking._id,
     });
 
-
-    try {
-      const providerAccount = await Provider.findById(
-        booking.provider
-      ).select("user");
-
-      if (providerAccount) {
-        await createNotification({
-          recipient: providerAccount.user,
-          title: "New Booking Request",
-          message: "You have received a new service booking request.",
-          type: "booking_request",
-          relatedBooking: booking._id,
-        });
-      }
-    } catch (notificationError) {
-      console.error(
-        "Booking notification error:",
-        notificationError.message
-      );
-    }
-
     return res.status(200).json({
       success: true,
-      message: `Booking ${action} successfully.`,
+      message: responseMessage,
       data: { booking },
     });
   } catch (error) {
@@ -316,6 +303,98 @@ const respondToBooking = async (req, res) => {
   }
 };
 
+const confirmBookingPrice = async (req, res) => {
+  try {
+    const { bookingId } = req.params;
+    const { action } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID.",
+      });
+    }
+
+    if (!["accepted", "rejected"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Action must be accepted or rejected.",
+      });
+    }
+
+    // Only the client who created the booking can respond.
+    const booking = await Booking.findOne({
+      _id: bookingId,
+      client: req.user._id,
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found.",
+      });
+    }
+
+    if (booking.status !== "awaiting_client_price_confirmation") {
+      return res.status(409).json({
+        success: false,
+        message: "This booking is not awaiting price confirmation.",
+      });
+    }
+
+    let notificationTitle;
+    let notificationMessage;
+    let notificationType;
+    let responseMessage;
+
+    if (action === "accepted") {
+      booking.status = "accepted";
+
+      notificationTitle = "Proposed Price Accepted";
+      notificationMessage =
+        "The client has accepted your proposed price. You can now start the work.";
+      notificationType = "booking_price_accepted";
+      responseMessage = "Proposed price accepted successfully.";
+    } else {
+      booking.status = "cancelled";
+      booking.cancellationReason = "Client declined the proposed price.";
+      booking.cancelledBy = req.user._id;
+      booking.cancelledAt = new Date();
+
+      notificationTitle = "Proposed Price Declined";
+      notificationMessage =
+        "The client has declined your proposed price. This booking has been cancelled.";
+      notificationType = "booking_price_declined";
+      responseMessage = "Proposed price declined. Booking cancelled.";
+    }
+
+    await booking.save();
+
+    // Notify the provider.
+    const provider = await Provider.findById(booking.provider).select("user");
+
+    await createNotification({
+      recipient: provider?.user,
+      title: notificationTitle,
+      message: notificationMessage,
+      type: notificationType,
+      relatedBooking: booking._id,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: responseMessage,
+      data: { booking },
+    });
+  } catch (error) {
+    console.error("Confirm booking price error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process price confirmation.",
+    });
+  }
+};
 
 const cancelBooking = async (req, res) => {
   try {
@@ -329,11 +408,7 @@ const cancelBooking = async (req, res) => {
       });
     }
 
-    if (
-      !reason ||
-      typeof reason !== "string" ||
-      !reason.trim()
-    ) {
+    if (!reason || typeof reason !== "string" || !reason.trim()) {
       return res.status(400).json({
         success: false,
         message: "Please provide a cancellation reason.",
@@ -357,8 +432,7 @@ const cancelBooking = async (req, res) => {
     }
 
     // Check whether the logged-in user is the client
-    const isClient =
-      booking.client.toString() === req.user._id.toString();
+    const isClient = booking.client.toString() === req.user._id.toString();
 
     // Check whether the logged-in user owns the provider profile
     const provider = await Provider.findOne({
@@ -366,8 +440,7 @@ const cancelBooking = async (req, res) => {
     });
 
     const isProvider =
-      provider &&
-      booking.provider.toString() === provider._id.toString();
+      provider && booking.provider.toString() === provider._id.toString();
 
     if (!isClient && !isProvider) {
       return res.status(403).json({
@@ -377,7 +450,11 @@ const cancelBooking = async (req, res) => {
     }
 
     // Only pending or accepted bookings can be cancelled
-    if (!["pending", "accepted"].includes(booking.status)) {
+    if (
+      !["pending", "awaiting_client_price_confirmation", "accepted"].includes(
+        booking.status,
+      )
+    ) {
       return res.status(409).json({
         success: false,
         message: "This booking can no longer be cancelled directly.",
@@ -390,7 +467,6 @@ const cancelBooking = async (req, res) => {
     booking.cancelledAt = new Date();
 
     await booking.save();
-
 
     // Notify the other party about the cancellations
     const recipient = isClient
@@ -407,7 +483,6 @@ const cancelBooking = async (req, res) => {
       relatedBooking: booking._id,
     });
 
-
     return res.status(200).json({
       success: true,
       message: "Booking cancelled successfully.",
@@ -422,7 +497,6 @@ const cancelBooking = async (req, res) => {
     });
   }
 };
-
 
 const startBooking = async (req, res) => {
   try {
@@ -487,7 +561,6 @@ const startBooking = async (req, res) => {
   }
 };
 
-
 const markBookingCompleted = async (req, res) => {
   try {
     const { bookingId } = req.params;
@@ -537,16 +610,15 @@ const markBookingCompleted = async (req, res) => {
 
     await booking.save();
 
-
     // Notify the client that the work is awaiting confirmation
     await createNotification({
       recipient: booking.client,
       title: "Work Completed - Confirmation Required",
-      message: "Your service provider has marked the work as completed. Please review the work and confirm completion or raise a dispute.",
+      message:
+        "Your service provider has marked the work as completed. Please review the work and confirm completion or raise a dispute.",
       type: "booking_completed",
       relatedBooking: booking._id,
     });
-
 
     return res.status(200).json({
       success: true,
@@ -562,7 +634,6 @@ const markBookingCompleted = async (req, res) => {
     });
   }
 };
-
 
 const confirmBookingCompletion = async (req, res) => {
   try {
@@ -600,14 +671,14 @@ const confirmBookingCompletion = async (req, res) => {
 
     await booking.save();
 
-
     // Notify the provider that the client confirmed completion
     const provider = await Provider.findById(booking.provider).select("user");
 
     await createNotification({
       recipient: provider?.user,
       title: "Booking Completed",
-      message: "The client has confirmed that your work is completed successfully.",
+      message:
+        "The client has confirmed that your work is completed successfully.",
       type: "booking_completed",
       relatedBooking: booking._id,
     });
@@ -627,7 +698,6 @@ const confirmBookingCompletion = async (req, res) => {
   }
 };
 
-
 const raiseBookingDispute = async (req, res) => {
   try {
     const { bookingId } = req.params;
@@ -640,10 +710,7 @@ const raiseBookingDispute = async (req, res) => {
       });
     }
 
-    if (
-      typeof reason !== "string" ||
-      !reason.trim()
-    ) {
+    if (typeof reason !== "string" || !reason.trim()) {
       return res.status(400).json({
         success: false,
         message: "Please provide a dispute reason.",
@@ -691,7 +758,8 @@ const raiseBookingDispute = async (req, res) => {
     await createNotification({
       recipient: provider?.user,
       title: "Booking Disputed",
-      message: "The client has raised a dispute regarding this booking. Please check your booking details.",
+      message:
+        "The client has raised a dispute regarding this booking. Please check your booking details.",
       type: "booking_disputed",
       relatedBooking: booking._id,
     });
@@ -711,15 +779,12 @@ const raiseBookingDispute = async (req, res) => {
   }
 };
 
-
-
-
-
 module.exports = {
   createBooking,
   getMyBookings,
   getProviderBookings,
   respondToBooking,
+  confirmBookingPrice,
   cancelBooking,
   startBooking,
   markBookingCompleted,
