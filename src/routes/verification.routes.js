@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 
-const { submitVerification } = require("../controllers/verification.controllers");
+const { submitVerification, getMyVerificationStatus } = require("../controllers/verification.controllers");
 const { protect } = require("../middlewares/auth");
 const identityUpload = require("../middlewares/identityUpload");
 
@@ -19,5 +19,6 @@ const handleIdentityUpload = (req, res, next) => {
 };
 
 router.post("/submit", protect, handleIdentityUpload, submitVerification);
+router.get("/my-status", protect, getMyVerificationStatus);
 
 module.exports = router;

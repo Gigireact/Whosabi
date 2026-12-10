@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 const Booking = require("../models/booking.models");
 const Service = require("../models/service.models");
 const Provider = require("../models/provider.models");
+const User = require("../models/user.models");
+const createNotification = require("../helpers/createNotification");
 
 // Client creates a booking request
 const createBooking = async (req, res) => {
@@ -79,11 +81,20 @@ const createBooking = async (req, res) => {
       description,
     });
 
+    await createNotification({
+      recipient: provider.user,
+      title: "New Booking Request",
+      message: `${req.user.firstName} ${req.user.lastName} has requested your service.`,
+      type: "booking_request",
+      relatedBooking: booking._id,
+    });
+
     return res.status(201).json({
       success: true,
       message: "Booking request submitted successfully.",
       data: { booking },
     });
+
   } catch (error) {
     console.error("Create booking error:", error);
 
@@ -252,6 +263,44 @@ const respondToBooking = async (req, res) => {
     booking.status = action;
     await booking.save();
 
+
+    // Notify the client about the provider's response
+    await createNotification({
+      recipient: booking.client,
+      title: action === "accepted"
+        ? "Booking Accepted"
+        : "Booking Rejected",
+      message: action === "accepted"
+        ? "Your service provider has accepted your booking request."
+        : "Your service provider has rejected your booking request.",
+      type: action === "accepted"
+        ? "booking_accepted"
+        : "booking_rejected",
+      relatedBooking: booking._id,
+    });
+
+
+    try {
+      const providerAccount = await Provider.findById(
+        booking.provider
+      ).select("user");
+
+      if (providerAccount) {
+        await createNotification({
+          recipient: providerAccount.user,
+          title: "New Booking Request",
+          message: "You have received a new service booking request.",
+          type: "booking_request",
+          relatedBooking: booking._id,
+        });
+      }
+    } catch (notificationError) {
+      console.error(
+        "Booking notification error:",
+        notificationError.message
+      );
+    }
+
     return res.status(200).json({
       success: true,
       message: `Booking ${action} successfully.`,
@@ -341,6 +390,23 @@ const cancelBooking = async (req, res) => {
     booking.cancelledAt = new Date();
 
     await booking.save();
+
+
+    // Notify the other party about the cancellations
+    const recipient = isClient
+      ? await Provider.findById(booking.provider).select("user")
+      : await User.findById(booking.client).select("_id");
+
+    await createNotification({
+      recipient: isClient ? recipient?.user : recipient?._id,
+      title: "Booking Cancelled",
+      message: isClient
+        ? "A client has cancelled a booking request."
+        : "Your service provider has cancelled your booking.",
+      type: "booking_cancelled",
+      relatedBooking: booking._id,
+    });
+
 
     return res.status(200).json({
       success: true,
@@ -471,6 +537,17 @@ const markBookingCompleted = async (req, res) => {
 
     await booking.save();
 
+
+    // Notify the client that the work is awaiting confirmation
+    await createNotification({
+      recipient: booking.client,
+      title: "Work Completed - Confirmation Required",
+      message: "Your service provider has marked the work as completed. Please review the work and confirm completion or raise a dispute.",
+      type: "booking_completed",
+      relatedBooking: booking._id,
+    });
+
+
     return res.status(200).json({
       success: true,
       message: "Work marked as completed. Awaiting client confirmation.",
@@ -522,6 +599,18 @@ const confirmBookingCompletion = async (req, res) => {
     booking.status = "completed";
 
     await booking.save();
+
+
+    // Notify the provider that the client confirmed completion
+    const provider = await Provider.findById(booking.provider).select("user");
+
+    await createNotification({
+      recipient: provider?.user,
+      title: "Booking Completed",
+      message: "The client has confirmed that your work is completed successfully.",
+      type: "booking_completed",
+      relatedBooking: booking._id,
+    });
 
     return res.status(200).json({
       success: true,
@@ -595,6 +684,17 @@ const raiseBookingDispute = async (req, res) => {
     booking.disputedAt = new Date();
 
     await booking.save();
+
+    // Notify the provider about the dispute
+    const provider = await Provider.findById(booking.provider).select("user");
+
+    await createNotification({
+      recipient: provider?.user,
+      title: "Booking Disputed",
+      message: "The client has raised a dispute regarding this booking. Please check your booking details.",
+      type: "booking_disputed",
+      relatedBooking: booking._id,
+    });
 
     return res.status(200).json({
       success: true,

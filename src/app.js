@@ -11,6 +11,8 @@ const adminRoutes = require("./routes/admin.routes");
 const reportRoutes = require("./routes/report.routes");
 const portfolioRoutes = require("./routes/portfolio.routes");
 const verificationRoutes = require("./routes/verification.routes");
+const notificationRoutes = require("./routes/notification.routes");
+const reviewRoutes = require("./routes/review.routes");
 
 const app = express();
 
@@ -38,6 +40,8 @@ app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/reports", reportRoutes);
 app.use("/api/v1/portfolios", portfolioRoutes);
 app.use("/api/v1/verifications", verificationRoutes);
+app.use("/api/v1/notifications", notificationRoutes);
+app.use("/api/v1/reviews", reviewRoutes);
 
 // Health check
 app.get("/", (req, res) => {

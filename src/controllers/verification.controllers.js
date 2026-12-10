@@ -2,6 +2,8 @@ const Verification = require("../models/verification.models");
 const Provider = require("../models/provider.models");
 const uploadIdentityDocument = require("../helpers/uploadIdentityDocument");
 const cloudinary = require("../configs/cloudinary");
+const createNotification = require("../helpers/createNotification");
+const User = require("../models/user.models");
 
 // Check the actual file content
 const getVerifiedFileType = (buffer) => {
@@ -143,6 +145,29 @@ const submitVerification = async (req, res) => {
       });
     }
 
+    await Provider.findByIdAndUpdate(provider._id, {
+      verificationStatus: "pending",
+      verificationReason: null,
+    });
+
+    
+    // Notify admins that a new identity document needs review
+    const admins = await User.find({
+      role: "admin",
+      isActive: true,
+    }).select("_id");
+
+    await Promise.all(
+      admins.map((admin) =>
+        createNotification({
+          recipient: admin._id,
+          title: "New Identity Verification",
+          message: "A provider has submitted an identity document for review.",
+          type: "provider_verification_submitted",
+        })
+      )
+    );
+
     // Delete the previous rejected document after successful database save
     if (previousDocument?.publicId) {
       try {
@@ -200,6 +225,57 @@ const submitVerification = async (req, res) => {
 };
 
 
+const getMyVerificationStatus = async (req, res) => {
+  try {
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    const verification = await Verification.findOne({
+      provider: provider._id,
+    });
+
+    if (!verification) {
+      return res.status(200).json({
+        success: true,
+        message: "You have not submitted an identity document yet.",
+        verification: {
+          status: "not_submitted",
+        },
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      verification: {
+        id: verification._id,
+        documentType: verification.documentType,
+        status: verification.status,
+        rejectionReason: verification.rejectionReason,
+        submittedAt: verification.createdAt,
+        reviewedAt: verification.reviewedAt,
+      },
+    });
+  } catch (error) {
+    console.error("Get verification status error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve verification status.",
+    });
+  }
+};
+
+
+
 module.exports = {
   submitVerification,
+  getMyVerificationStatus,
 };

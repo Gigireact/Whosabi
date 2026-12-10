@@ -16,6 +16,15 @@ const {
   updateReportStatus,
 } = require("../controllers/admin.controllers");
 
+
+const {
+  getPendingIdentityVerifications,
+  getIdentityVerificationDocument,
+  approveIdentityVerification,
+  rejectIdentityVerification,
+} = require("../controllers/adminVerification.controllers");
+
+
 const { protect } = require("../middlewares/auth");
 const { adminOnly } = require("../middlewares/admin");
 
@@ -39,5 +48,28 @@ router.patch("/users/:userId/reactivate", reactivateUser);
 // Content moderation
 router.get("/reports", getReports);
 router.patch("/reports/:reportId/status", updateReportStatus);
+
+
+// Identity verification review
+router.get(
+  "/identity-verifications/pending",
+  getPendingIdentityVerifications
+);
+
+router.get(
+  "/identity-verifications/:verificationId/document",
+  getIdentityVerificationDocument
+);
+
+router.patch(
+  "/identity-verifications/:verificationId/approve",
+  approveIdentityVerification
+);
+
+router.patch(
+  "/identity-verifications/:verificationId/reject",
+  rejectIdentityVerification
+);
+
 
 module.exports = router;

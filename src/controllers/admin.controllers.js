@@ -3,6 +3,7 @@ const Booking = require("../models/booking.models");
 const Provider = require("../models/provider.models");
 const User = require("../models/user.models");
 const Report = require("../models/report.models");
+const createNotification = require("../helpers/createNotification");
 
 
 
@@ -120,6 +121,34 @@ const resolveDispute = async (req, res) => {
     dispute.resolvedAt = new Date();
 
     await dispute.save();
+
+
+    // Notify both parties that the dispute has been resolved
+    const provider = await Provider.findById(booking.provider).select("user");
+
+    const outcomeMessages = {
+      client_favor: "The admin has resolved your booking dispute in your favour.",
+      provider_favor: "The admin has resolved the booking dispute in the provider's favour.",
+      mutual_agreement: "The admin has resolved the booking dispute through mutual agreement.",
+    };
+
+    await Promise.all([
+      createNotification({
+        recipient: booking.client,
+        title: "Dispute Resolved",
+        message: outcomeMessages[outcome],
+        type: "dispute_resolved",
+        relatedBooking: booking._id,
+      }),
+
+      createNotification({
+        recipient: provider?.user,
+        title: "Dispute Resolved",
+        message: outcomeMessages[outcome],
+        type: "dispute_resolved",
+        relatedBooking: booking._id,
+      }),
+    ]);
 
     return res.status(200).json({
       success: true,
