@@ -24,6 +24,10 @@ const {
   rejectIdentityVerification,
 } = require("../controllers/adminVerification.controllers");
 
+const {
+  processSimulatedRefund,
+} = require("../controllers/adminRefund.controllers");
+
 
 const { protect } = require("../middlewares/auth");
 const { adminOnly } = require("../middlewares/admin");
@@ -69,6 +73,11 @@ router.patch(
 router.patch(
   "/identity-verifications/:verificationId/reject",
   rejectIdentityVerification
+);
+
+router.patch(
+  "/payments/:paymentId/refund",
+  processSimulatedRefund
 );
 
 
