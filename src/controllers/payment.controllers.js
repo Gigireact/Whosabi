@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-
+const Refund = require("../models/refund.models");
 const Booking = require("../models/booking.models");
 const Payment = require("../models/payment.models");
 const Provider = require("../models/provider.models");
@@ -415,9 +415,101 @@ const getProviderPayments = async (req, res) => {
 };
 
 
+const getProviderEarningsSummary = async (req, res) => {
+  try {
+    const provider = await Provider.findOne({
+      user: req.user._id,
+    });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    const [paymentSummary, refundSummary] = await Promise.all([
+      Payment.aggregate([
+        {
+          $match: {
+            provider: provider._id,
+            paymentMode: "simulation",
+            status: { $in: ["successful", "refunded"] },
+          },
+        },
+        {
+          $group: {
+            _id: "$status",
+            totalAmount: { $sum: "$amount" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+
+      Refund.aggregate([
+        {
+          $match: {
+            provider: provider._id,
+            refundMode: "simulation",
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalAmount: { $sum: "$amount" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const successfulPayments = paymentSummary.find(
+      (item) => item._id === "successful"
+    );
+
+    const refundedPayments = paymentSummary.find(
+      (item) => item._id === "refunded"
+    );
+
+    const grossPayments =
+      (successfulPayments?.totalAmount || 0) +
+      (refundedPayments?.totalAmount || 0);
+
+    const totalRefunded = refundSummary[0]?.totalAmount || 0;
+
+    const netAfterRefunds = grossPayments - totalRefunded;
+
+    return res.status(200).json({
+      success: true,
+      message: "Provider earnings summary retrieved successfully.",
+      earnings: {
+        currency: "NGN",
+        grossPayments: Number(grossPayments.toFixed(2)),
+        totalRefunded: Number(totalRefunded.toFixed(2)),
+        netAfterRefunds: Number(netAfterRefunds.toFixed(2)),
+        successfulPaymentCount: successfulPayments?.count || 0,
+        refundedPaymentCount: refundedPayments?.count || 0,
+        paymentMode: "simulation",
+        withdrawableBalance: 0,
+      },
+      notice:
+        "These figures represent simulated transactions only. No real funds have been received or are available for withdrawal.",
+    });
+  } catch (error) {
+    console.error("Get provider earnings summary error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve earnings summary.",
+    });
+  }
+};
+
+
 module.exports = {
   initiateSimulatedPayment,
   confirmSimulatedPayment,
   getMyPayments,
   getProviderPayments,
+  getProviderEarningsSummary,
 };

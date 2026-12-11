@@ -1,58 +1,71 @@
-const deletePortfolioItem = async (req, res) => {
-  try {
-    const { portfolioId } = req.params;
 
-    if (!mongoose.Types.ObjectId.isValid(portfolioId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid portfolio ID.",
-      });
-    }
+const mongoose = require("mongoose");
 
-    const provider = await Provider.findOne({
-      user: req.user._id,
-    });
+const verificationSchema = new mongoose.Schema(
+  {
+    provider: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Provider",
+      required: true,
+      unique: true,
+    },
 
-    if (!provider) {
-      return res.status(404).json({
-        success: false,
-        message: "Provider profile not found.",
-      });
-    }
+    documentType: {
+      type: String,
+      enum: [
+        "nin",
+        "international_passport",
+        "drivers_license",
+        "voters_card",
+      ],
+      required: true,
+    },
 
-    const portfolioItem = await Portfolio.findOneAndDelete({
-      _id: portfolioId,
-      provider: provider._id,
-    });
+    documentPublicId: {
+      type: String,
+      required: true,
+      select: false,
+    },
 
-    if (!portfolioItem) {
-      return res.status(404).json({
-        success: false,
-        message: "Portfolio item not found.",
-      });
-    }
+    resourceType: {
+      type: String,
+      required: true,
+      select: false,
+    },
 
-    // Delete the Cloudinary image if this record has one
-    if (portfolioItem.cloudinaryPublicId) {
-      try {
-        await cloudinary.uploader.destroy(
-          portfolioItem.cloudinaryPublicId
-        );
-      } catch (cleanupError) {
-        console.error("Cloudinary deletion error:", cleanupError.message);
-      }
-    }
+    documentFormat: {
+      type: String,
+      required: true,
+      select: false,
+    },
 
-    return res.status(200).json({
-      success: true,
-      message: "Portfolio item deleted successfully.",
-    });
-  } catch (error) {
-    console.error("Delete portfolio item error:", error);
+    status: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "pending",
+    },
 
-    return res.status(500).json({
-      success: false,
-      message: "Failed to delete portfolio item.",
-    });
+    rejectionReason: {
+      type: String,
+      default: null,
+    },
+
+    reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    reviewedAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
   }
-};
+);
+
+const Verification = mongoose.model("Verification", verificationSchema);
+
+module.exports = Verification;

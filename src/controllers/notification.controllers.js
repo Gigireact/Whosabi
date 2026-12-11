@@ -7,7 +7,7 @@ const getMyNotifications = async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(
       50,
-      Math.max(1, parseInt(req.query.limit, 10) || 20)
+      Math.max(1, parseInt(req.query.limit, 10) || 20),
     );
 
     const unreadOnly = req.query.unreadOnly === "true";
@@ -73,13 +73,17 @@ const markNotificationAsRead = async (req, res) => {
         _id: notificationId,
         recipient: req.user._id,
       },
-      {
-        $set: {
-          isRead: true,
-          readAt: new Date(),
+      [
+        {
+          $set: {
+            isRead: true,
+            readAt: {
+              $ifNull: ["$readAt", "$$NOW"],
+            },
+          },
         },
-      },
-      { new: true }
+      ],
+      { new: true },
     );
 
     if (!notification) {
@@ -117,7 +121,7 @@ const markAllNotificationsAsRead = async (req, res) => {
           isRead: true,
           readAt: new Date(),
         },
-      }
+      },
     );
 
     return res.status(200).json({

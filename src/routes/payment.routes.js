@@ -6,6 +6,7 @@ const {
   confirmSimulatedPayment,
   getMyPayments,
   getProviderPayments,
+  getProviderEarningsSummary,
 } = require("../controllers/payment.controllers");
 
 const { protect } = require("../middlewares/auth");
@@ -17,5 +18,7 @@ router.get("/provider-payments", protect, getProviderPayments);
 router.post("/:bookingId/initiate", protect, initiateSimulatedPayment);
 
 router.patch("/:paymentId/confirm", protect, confirmSimulatedPayment);
+
+router.get("/provider-earnings", protect, getProviderEarningsSummary);
 
 module.exports = router;

@@ -32,10 +32,12 @@ const getPendingVerifications = async (req, res) => {
 };
 
 // Admin: Get all disputed bookings
+// Admin: Get open disputes
 const getDisputedBookings = async (req, res) => {
   try {
     const disputes = await Booking.find({
       status: "disputed",
+      disputeStatus: { $in: ["open", "under_review"] },
     })
       .populate("client", "firstName lastName email phone")
       .populate("provider", "businessName location")
@@ -44,7 +46,7 @@ const getDisputedBookings = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Disputed bookings retrieved successfully.",
+      message: "Open disputes retrieved successfully.",
       results: disputes.length,
       data: { disputes },
     });
@@ -53,7 +55,7 @@ const getDisputedBookings = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Unable to retrieve disputed bookings.",
+      message: "Unable to retrieve disputes.",
     });
   }
 };
@@ -122,32 +124,39 @@ const resolveDispute = async (req, res) => {
 
     await dispute.save();
 
-
-    // Notify both parties that the dispute has been resolved
-    const provider = await Provider.findById(booking.provider).select("user");
+    const provider = await Provider.findById(
+      dispute.provider
+    ).select("user");
 
     const outcomeMessages = {
-      client_favor: "The admin has resolved your booking dispute in your favour.",
-      provider_favor: "The admin has resolved the booking dispute in the provider's favour.",
-      mutual_agreement: "The admin has resolved the booking dispute through mutual agreement.",
+      client_favor:
+        "The admin has resolved your booking dispute in your favour.",
+      provider_favor:
+        "The admin has resolved the booking dispute in the provider's favour.",
+      mutual_agreement:
+        "The admin has resolved the booking dispute through mutual agreement.",
     };
 
     await Promise.all([
       createNotification({
-        recipient: booking.client,
+        recipient: dispute.client,
         title: "Dispute Resolved",
-        message: outcomeMessages[outcome],
+        message: outcomeMessages[disputeOutcome],
         type: "dispute_resolved",
-        relatedBooking: booking._id,
+        relatedBooking: dispute._id,
       }),
 
-      createNotification({
-        recipient: provider?.user,
-        title: "Dispute Resolved",
-        message: outcomeMessages[outcome],
-        type: "dispute_resolved",
-        relatedBooking: booking._id,
-      }),
+      ...(provider?.user
+        ? [
+            createNotification({
+              recipient: provider.user,
+              title: "Dispute Resolved",
+              message: outcomeMessages[disputeOutcome],
+              type: "dispute_resolved",
+              relatedBooking: dispute._id,
+            }),
+          ]
+        : []),
     ]);
 
     return res.status(200).json({

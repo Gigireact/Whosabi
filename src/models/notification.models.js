@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const notificationSchema = new mongoose.Schema(
@@ -27,6 +28,8 @@ const notificationSchema = new mongoose.Schema(
       enum: [
         "welcome",
         "email_verification",
+
+        // Booking notifications
         "booking_request",
         "booking_accepted",
         "booking_rejected",
@@ -35,15 +38,25 @@ const notificationSchema = new mongoose.Schema(
         "booking_price_proposed",
         "booking_price_accepted",
         "booking_price_declined",
-        "provider_approved",
-        "provider_rejected",
         "booking_disputed",
         "dispute_resolved",
+
+        // Provider profile notifications
+        "provider_approved",
+        "provider_rejected",
         "provider_verification_submitted",
+
+        // Identity verification notifications
+        "identity_verification_submitted",
+        "identity_verification_approved",
+        "identity_verification_rejected",
+
+        // Reviews and payments
         "review_received",
         "payment_successful",
         "payment_failed",
         "refund_processed",
+
         "system",
       ],
       default: "system",

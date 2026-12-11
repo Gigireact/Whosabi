@@ -145,11 +145,6 @@ const submitVerification = async (req, res) => {
       });
     }
 
-    await Provider.findByIdAndUpdate(provider._id, {
-      verificationStatus: "pending",
-      verificationReason: null,
-    });
-
     
     // Notify admins that a new identity document needs review
     const admins = await User.find({
@@ -163,7 +158,7 @@ const submitVerification = async (req, res) => {
           recipient: admin._id,
           title: "New Identity Verification",
           message: "A provider has submitted an identity document for review.",
-          type: "provider_verification_submitted",
+          type: "identity_verification_submitted",
         })
       )
     );

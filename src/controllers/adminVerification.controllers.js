@@ -102,6 +102,7 @@ const getIdentityVerificationDocument = async (req, res) => {
 
 
 // Approve identity verification
+
 const approveIdentityVerification = async (req, res) => {
   try {
     const { verificationId } = req.params;
@@ -145,23 +146,17 @@ const approveIdentityVerification = async (req, res) => {
 
     await verification.save();
 
-
-    // Notify the provider about approval
     await createNotification({
       recipient: provider.user,
       title: "Identity Verification Approved",
-      message: "Congratulations! Your identity verification has been approved. Your provider profile can now be considered for approval and discovery.",
-      type: "provider_approved",
+      message:
+        "Congratulations! Your identity document has been approved. Your provider profile will still undergo its separate review.",
+      type: "identity_verification_approved",
     });
-
-    provider.verificationStatus = "approved";
-    provider.verificationReason = null;
-
-    await provider.save();
 
     return res.status(200).json({
       success: true,
-      message: "Provider identity verification approved successfully.",
+      message: "Identity verification approved successfully.",
       verification: {
         _id: verification._id,
         status: verification.status,
@@ -180,6 +175,7 @@ const approveIdentityVerification = async (req, res) => {
 
 
 // Reject identity verification
+
 const rejectIdentityVerification = async (req, res) => {
   try {
     const { verificationId } = req.params;
@@ -235,23 +231,16 @@ const rejectIdentityVerification = async (req, res) => {
 
     await verification.save();
 
-
-    // Notify the provider about rejection
     await createNotification({
       recipient: provider.user,
       title: "Identity Verification Rejected",
-      message: `Your identity verification was rejected. Reason: ${reason}. Please review the reason and submit a new document.`,
-      type: "provider_rejected",
+      message: `Your identity verification was rejected. Reason: ${reason.trim()}. Please review the reason and submit a new document.`,
+      type: "identity_verification_rejected",
     });
-
-    provider.verificationStatus = "rejected";
-    provider.verificationReason = reason.trim();
-
-    await provider.save();
 
     return res.status(200).json({
       success: true,
-      message: "Provider identity verification rejected.",
+      message: "Identity verification rejected.",
       verification: {
         _id: verification._id,
         status: verification.status,

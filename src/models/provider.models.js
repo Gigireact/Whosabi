@@ -69,11 +69,16 @@ const providerSchema = new mongoose.Schema(
       trim: true,
     },
 
-
     verificationStatus: {
       type: String,
       enum: ["draft", "pending", "approved", "rejected", "suspended"],
       default: "draft",
+    },
+
+    identityVerificationStatus: {
+      type: String,
+      enum: ["not_submitted", "pending", "approved", "rejected"],
+      default: "not_submitted",
     },
 
     verificationReason: {
