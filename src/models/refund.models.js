@@ -56,14 +56,19 @@ const refundSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["processed"],
-      default: "processed",
+      enum: ["pending", "processed", "failed"],
+      default: "pending",
     },
 
     refundMode: {
       type: String,
-      enum: ["simulation"],
+      enum: ["simulation", "paystack_test"],
       default: "simulation",
+    },
+
+    paystackRefundId: {
+      type: Number,
+      default: null,
     },
 
     processedBy: {

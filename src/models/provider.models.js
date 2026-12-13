@@ -103,6 +103,35 @@ const providerSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+
+    payoutAccount: {
+      bankCode: {
+        type: String,
+        default: null,
+        select: false,
+      },
+      accountNumber: {
+        type: String,
+        default: null,
+        select: false,
+      },
+      accountName: {
+        type: String,
+        trim: true,
+        default: null,
+        select: false,
+      },
+      recipientCode: {
+        type: String,
+        default: null,
+        select: false,
+      },
+      status: {
+        type: String,
+        enum: ["not_setup", "pending", "verified", "failed"],
+        default: "not_setup",
+      },
+    },
   },
   {
     timestamps: true,

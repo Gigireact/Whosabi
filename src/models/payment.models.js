@@ -42,20 +42,74 @@ const paymentSchema = new mongoose.Schema(
 
     paymentMethod: {
       type: String,
-      enum: ["simulated"],
+      enum: ["simulated", "paystack"],
       default: "simulated",
     },
 
     paymentMode: {
       type: String,
-      enum: ["simulation", "live"],
+      enum: ["simulation", "test"],
       default: "simulation",
     },
 
     status: {
       type: String,
-      enum: ["pending", "successful", "failed", "refunded"],
+      enum: [
+        "pending",
+        "successful",
+        "held",
+        "release_pending",
+        "released",
+        "refund_pending",
+        "refunded",
+        "failed",
+      ],
       default: "pending",
+    },
+
+    paystackReference: {
+      type: String,
+      default: null,
+      index: true,
+    },
+
+    paystackTransactionId: {
+      type: Number,
+      default: null,
+    },
+
+    releasedAt: {
+      type: Date,
+      default: null,
+    },
+
+    refundedAt: {
+      type: Date,
+      default: null,
+    },
+
+    transferReference: {
+      type: String,
+      default: null,
+      index: true,
+    },
+
+    transferCode: {
+      type: String,
+      default: null,
+    },
+
+    transferStatus: {
+      type: String,
+      enum: ["not_started", "pending", "success", "failed"],
+      default: "not_started",
+    },
+
+    releaseError: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: null,
     },
 
     paidAt: {

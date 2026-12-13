@@ -1,7 +1,9 @@
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const User = require("../models/user.models");
 const sendEmail = require("../helpers/sendEmail");
 const RefreshToken = require("../models/refreshToken.models");
+const { accessSecret, refreshSecret } = require("../configs/jwt");
 
 // Register a new user
 const register = async (req, res) => {
@@ -116,8 +118,6 @@ const verifyEmail = async (req, res) => {
   }
 };
 
-const jwt = require("jsonwebtoken");
-
 // Login user
 const login = async (req, res) => {
   try {
@@ -165,7 +165,7 @@ const login = async (req, res) => {
         id: user._id,
         role: user.role,
       },
-      process.env.JWT_ACCESS_SECRET,
+      accessSecret,
       {
         expiresIn: process.env.JWT_ACCESS_EXPIRES || "15m",
       },
@@ -176,7 +176,7 @@ const login = async (req, res) => {
       {
         id: user._id,
       },
-      process.env.JWT_REFRESH_SECRET,
+      refreshSecret,
       {
         expiresIn: process.env.JWT_REFRESH_EXPIRES || "7d",
       },
@@ -246,7 +246,7 @@ const refreshAccessToken = async (req, res) => {
     try {
       decoded = jwt.verify(
         refreshToken,
-        process.env.JWT_REFRESH_SECRET
+        refreshSecret
       );
     } catch (error) {
       return res.status(401).json({
@@ -306,7 +306,7 @@ const refreshAccessToken = async (req, res) => {
         id: user._id,
         role: user.role,
       },
-      process.env.JWT_ACCESS_SECRET,
+      accessSecret,
       {
         expiresIn: process.env.JWT_ACCESS_EXPIRES || "15m",
       }
@@ -317,7 +317,7 @@ const refreshAccessToken = async (req, res) => {
       {
         id: user._id,
       },
-      process.env.JWT_REFRESH_SECRET,
+      refreshSecret,
       {
         expiresIn: process.env.JWT_REFRESH_EXPIRES || "7d",
       }

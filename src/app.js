@@ -25,7 +25,13 @@ app.use(
   })
 );
 
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req, res, body) => {
+      req.rawBody = body;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 
 // HTTP request logging
