@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/user.models");
+const { accessSecret } = require("../configs/jwt");
 
 const protect = async (req, res, next) => {
   try {
@@ -21,10 +22,7 @@ const protect = async (req, res, next) => {
     }
 
     // Verify access token
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_ACCESS_SECRET
-    );
+    const decoded = jwt.verify(token, accessSecret);
 
     // Find user from token ID
     const user = await User.findById(decoded.id);

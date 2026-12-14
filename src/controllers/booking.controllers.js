@@ -4,6 +4,7 @@ const Service = require("../models/service.models");
 const Provider = require("../models/provider.models");
 const User = require("../models/user.models");
 const createNotification = require("../helpers/createNotification");
+const releasePaymentForBooking = require("../helpers/releasePayment");
 
 // Client creates a booking request
 const createBooking = async (req, res) => {
@@ -671,6 +672,21 @@ const confirmBookingCompletion = async (req, res) => {
 
     await booking.save();
 
+    let payoutResult;
+
+    try {
+      payoutResult = await releasePaymentForBooking(
+        booking,
+        req.user._id
+      );
+    } catch (releaseError) {
+      console.error("Paystack test transfer error:", releaseError);
+      payoutResult = {
+        released: false,
+        reason: "Release will be retried.",
+      };
+    }
+
     // Notify the provider that the client confirmed completion
     const provider = await Provider.findById(booking.provider).select("user");
 
@@ -686,7 +702,10 @@ const confirmBookingCompletion = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Booking completion confirmed successfully.",
-      data: { booking },
+      data: {
+        booking,
+        payout: payoutResult,
+      },
     });
   } catch (error) {
     console.error("Confirm booking completion error:", error);

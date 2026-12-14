@@ -1,4 +1,8 @@
 const Provider = require("../models/provider.models");
+const {
+  client: paystack,
+  isTestModeConfigured,
+} = require("../configs/paystack");
 
 // Create provider profile
 const createProviderProfile = async (req, res) => {
@@ -169,5 +173,137 @@ const updateMyProviderProfile = async (req, res) => {
   }
 };
 
+const getPaystackBanks = async (req, res) => {
+  try {
+    if (!isTestModeConfigured()) {
+      return res.status(503).json({
+        success: false,
+        message: "Paystack test mode is not configured.",
+      });
+    }
 
-module.exports = { createProviderProfile, getMyProviderProfile, updateMyProviderProfile };
+    const response = await paystack.get("/bank", {
+      params: { country: "nigeria", currency: "NGN" },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        banks: response.data.data,
+      },
+    });
+  } catch (error) {
+    console.error("Get Paystack banks error:", error);
+    return res.status(502).json({
+      success: false,
+      message: "Unable to retrieve the bank list.",
+    });
+  }
+};
+
+const setupPayoutAccount = async (req, res) => {
+  try {
+    if (!isTestModeConfigured()) {
+      return res.status(503).json({
+        success: false,
+        message: "Paystack test mode is not configured.",
+      });
+    }
+
+    const { bankCode, accountNumber } = req.body;
+
+    if (
+      typeof bankCode !== "string" ||
+      !bankCode.trim() ||
+      typeof accountNumber !== "string" ||
+      !/^\d{10}$/.test(accountNumber)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a bank and enter a valid 10-digit account number.",
+      });
+    }
+
+    const provider = await Provider.findOne({ user: req.user._id });
+
+    if (!provider) {
+      return res.status(404).json({
+        success: false,
+        message: "Provider profile not found.",
+      });
+    }
+
+    const resolved = await paystack.get("/bank/resolve", {
+      params: {
+        account_number: accountNumber,
+        bank_code: bankCode,
+      },
+    });
+
+    const accountName = resolved.data?.data?.account_name;
+
+    if (!resolved.data.status || !accountName) {
+      return res.status(400).json({
+        success: false,
+        message: "Paystack could not resolve this bank account.",
+      });
+    }
+
+    const recipientResponse = await paystack.post("/transferrecipient", {
+      type: "nuban",
+      name: accountName,
+      account_number: accountNumber,
+      bank_code: bankCode,
+      currency: "NGN",
+    });
+
+    const recipientCode = recipientResponse.data?.data?.recipient_code;
+
+    if (!recipientResponse.data.status || !recipientCode) {
+      return res.status(502).json({
+        success: false,
+        message: "Unable to create a Paystack payout recipient.",
+      });
+    }
+
+    provider.payoutAccount = {
+      bankCode,
+      accountNumber,
+      accountName,
+      recipientCode,
+      status: "verified",
+    };
+
+    await provider.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Payout account verified and saved.",
+      data: {
+        payoutAccount: {
+          accountName,
+          bankCode,
+          accountNumberLastFour: accountNumber.slice(-4),
+          status: "verified",
+        },
+      },
+      notice:
+        "Paystack test mode only. This recipient cannot receive real payouts.",
+    });
+  } catch (error) {
+    console.error("Setup payout account error:", error);
+    return res.status(502).json({
+      success: false,
+      message: "Unable to verify the payout account.",
+    });
+  }
+};
+
+
+module.exports = {
+  createProviderProfile,
+  getMyProviderProfile,
+  updateMyProviderProfile,
+  getPaystackBanks,
+  setupPayoutAccount,
+};

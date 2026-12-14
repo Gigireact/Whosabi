@@ -26,6 +26,7 @@ const {
 
 const {
   processSimulatedRefund,
+  processPaystackRefund,
 } = require("../controllers/adminRefund.controllers");
 
 
@@ -78,6 +79,11 @@ router.patch(
 router.patch(
   "/payments/:paymentId/refund",
   processSimulatedRefund
+);
+
+router.patch(
+  "/payments/:paymentId/refund-paystack-test",
+  processPaystackRefund
 );
 
 
