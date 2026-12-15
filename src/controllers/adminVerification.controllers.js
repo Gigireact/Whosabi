@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 const Verification = require("../models/verification.models");
 const Provider = require("../models/provider.models");
@@ -10,6 +11,9 @@ const getPendingIdentityVerifications = async (req, res) => {
     const verifications = await Verification.find({
       status: "pending",
     })
+      .select(
+        "+extractedName +ocrStatus +ocrConfidence +ocrProcessedAt"
+      )
       .populate({
         path: "provider",
         select: "businessName user",
@@ -23,13 +27,29 @@ const getPendingIdentityVerifications = async (req, res) => {
     return res.status(200).json({
       success: true,
       count: verifications.length,
-      verifications: verifications.map((verification) => ({
-        _id: verification._id,
-        documentType: verification.documentType,
-        status: verification.status,
-        createdAt: verification.createdAt,
-        provider: verification.provider,
-      })),
+      verifications: verifications.map((verification) => {
+        const user = verification.provider?.user;
+
+        return {
+          _id: verification._id,
+          documentType: verification.documentType,
+          status: verification.status,
+          createdAt: verification.createdAt,
+
+          provider: verification.provider,
+
+          legalName: user
+            ? `${user.firstName || ""} ${user.lastName || ""}`.trim()
+            : null,
+
+          ocr: {
+            status: verification.ocrStatus,
+            extractedName: verification.extractedName,
+            confidence: verification.ocrConfidence,
+            processedAt: verification.ocrProcessedAt,
+          },
+        };
+      }),
     });
   } catch (error) {
     console.error("Get pending identity verifications error:", error);
@@ -102,7 +122,6 @@ const getIdentityVerificationDocument = async (req, res) => {
 
 
 // Approve identity verification
-
 const approveIdentityVerification = async (req, res) => {
   try {
     const { verificationId } = req.params;
@@ -175,7 +194,6 @@ const approveIdentityVerification = async (req, res) => {
 
 
 // Reject identity verification
-
 const rejectIdentityVerification = async (req, res) => {
   try {
     const { verificationId } = req.params;

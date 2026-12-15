@@ -1,11 +1,14 @@
 const Verification = require("../models/verification.models");
 const Provider = require("../models/provider.models");
-const uploadIdentityDocument = require("../helpers/uploadIdentityDocument");
-const cloudinary = require("../configs/cloudinary");
-const createNotification = require("../helpers/createNotification");
 const User = require("../models/user.models");
 
-// Check the actual file content
+const uploadIdentityDocument = require("../helpers/uploadIdentityDocument");
+const extractIdentityText = require("../helpers/extractIdentityText");
+
+const cloudinary = require("../configs/cloudinary");
+const createNotification = require("../helpers/createNotification");
+
+// Check actual file content
 const getVerifiedFileType = (buffer) => {
   // JPEG
   if (
@@ -45,7 +48,6 @@ const getVerifiedFileType = (buffer) => {
 };
 
 // Submit identity document
-
 const submitVerification = async (req, res) => {
   let uploadedDocument = null;
 
@@ -73,7 +75,7 @@ const submitVerification = async (req, res) => {
       });
     }
 
-    // Verify actual file signature against declared MIME type
+    // Validate actual file content.
     const actualFileType = getVerifiedFileType(req.file.buffer);
 
     if (!actualFileType || actualFileType !== req.file.mimetype) {
@@ -98,7 +100,6 @@ const submitVerification = async (req, res) => {
       provider: provider._id,
     }).select("+documentPublicId +resourceType +documentFormat");
 
-    // Preserve the old document details before changing anything
     const previousDocument = existingVerification
       ? {
           publicId: existingVerification.documentPublicId,
@@ -117,36 +118,57 @@ const submitVerification = async (req, res) => {
       });
     }
 
-    // Upload new document to private Cloudinary storage
+    // OCR processing
+    let ocrResult = {
+      extractedName: null,
+      confidence: null,
+      status: "not_supported",
+    };
+
+    // Tesseract processes images, not PDFs directly.
+    if (actualFileType.startsWith("image/")) {
+      ocrResult = await extractIdentityText(req.file.buffer);
+    }
+
+    // Upload original document privately to Cloudinary.
     uploadedDocument = await uploadIdentityDocument(req.file.buffer);
+
+    const verificationData = {
+      documentType,
+
+      documentPublicId: uploadedDocument.publicId,
+      resourceType: uploadedDocument.resourceType,
+      documentFormat: uploadedDocument.format,
+
+      ocrStatus: ocrResult.status,
+      extractedName: ocrResult.extractedName,
+      ocrConfidence: ocrResult.confidence,
+      ocrProcessedAt: new Date(),
+
+      status: "pending",
+      rejectionReason: null,
+      reviewedBy: null,
+      reviewedAt: null,
+    };
 
     let verification;
 
     if (existingVerification) {
-      // Allow rejected providers to submit again
-      existingVerification.documentType = documentType;
-      existingVerification.documentPublicId = uploadedDocument.publicId;
-      existingVerification.resourceType = uploadedDocument.resourceType;
-      existingVerification.documentFormat = uploadedDocument.format;
-      existingVerification.status = "pending";
-      existingVerification.rejectionReason = null;
-      existingVerification.reviewedBy = null;
-      existingVerification.reviewedAt = null;
+      Object.assign(existingVerification, verificationData);
 
       verification = await existingVerification.save();
     } else {
       verification = await Verification.create({
         provider: provider._id,
-        documentType,
-        documentPublicId: uploadedDocument.publicId,
-        resourceType: uploadedDocument.resourceType,
-        documentFormat: uploadedDocument.format,
-        status: "pending",
+        ...verificationData,
       });
     }
 
-    
-    // Notify admins that a new identity document needs review
+    // Update provider verification status.
+    provider.verificationStatus = "pending";
+    await provider.save();
+
+    // Notify active admins.
     const admins = await User.find({
       role: "admin",
       isActive: true,
@@ -157,22 +179,20 @@ const submitVerification = async (req, res) => {
         createNotification({
           recipient: admin._id,
           title: "New Identity Verification",
-          message: "A provider has submitted an identity document for review.",
+          message:
+            "A provider has submitted an identity document for review.",
           type: "identity_verification_submitted",
         })
       )
     );
 
-    // Delete the previous rejected document after successful database save
+    // Delete previous rejected document after successful replacement.
     if (previousDocument?.publicId) {
       try {
-        await cloudinary.uploader.destroy(
-          previousDocument.publicId,
-          {
-            resource_type: previousDocument.resourceType,
-            type: "authenticated",
-          }
-        );
+        await cloudinary.uploader.destroy(previousDocument.publicId, {
+          resource_type: previousDocument.resourceType,
+          type: "authenticated",
+        });
       } catch (cleanupError) {
         console.error(
           "Previous verification document cleanup error:",
@@ -188,20 +208,18 @@ const submitVerification = async (req, res) => {
         _id: verification._id,
         documentType: verification.documentType,
         status: verification.status,
+        ocrStatus: verification.ocrStatus,
         createdAt: verification.createdAt,
       },
     });
   } catch (error) {
-    // Remove newly uploaded document if database operation fails
+    // Clean up newly uploaded document if submission fails.
     if (uploadedDocument?.publicId) {
       try {
-        await cloudinary.uploader.destroy(
-          uploadedDocument.publicId,
-          {
-            resource_type: uploadedDocument.resourceType,
-            type: "authenticated",
-          }
-        );
+        await cloudinary.uploader.destroy(uploadedDocument.publicId, {
+          resource_type: uploadedDocument.resourceType,
+          type: "authenticated",
+        });
       } catch (cleanupError) {
         console.error(
           "Identity document cleanup error:",
@@ -219,7 +237,7 @@ const submitVerification = async (req, res) => {
   }
 };
 
-
+// Get current user's verification status.
 const getMyVerificationStatus = async (req, res) => {
   try {
     const provider = await Provider.findOne({
@@ -267,8 +285,6 @@ const getMyVerificationStatus = async (req, res) => {
     });
   }
 };
-
-
 
 module.exports = {
   submitVerification,

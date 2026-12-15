@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const verificationSchema = new mongoose.Schema(
@@ -36,6 +35,39 @@ const verificationSchema = new mongoose.Schema(
     documentFormat: {
       type: String,
       required: true,
+      select: false,
+    },
+
+    // OCR results
+    ocrStatus: {
+      type: String,
+      enum: [
+        "not_supported",
+        "completed",
+        "needs_manual_review",
+        "failed",
+      ],
+      default: "not_supported",
+      select: false,
+    },
+
+    extractedName: {
+      type: String,
+      default: null,
+      select: false,
+    },
+
+    ocrConfidence: {
+      type: Number,
+      default: null,
+      min: 0,
+      max: 100,
+      select: false,
+    },
+
+    ocrProcessedAt: {
+      type: Date,
+      default: null,
       select: false,
     },
 
