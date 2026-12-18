@@ -1,5 +1,67 @@
-
 const mongoose = require("mongoose");
+
+const generatedServiceDescriptionSchema = new mongoose.Schema(
+  {
+    serviceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Service",
+      required: true,
+    },
+    service: {
+      type: String,
+      required: true,
+    },
+    description: {
+      type: String,
+      required: true,
+    },
+  },
+  { _id: false }
+);
+
+const generatedPortfolioCaptionSchema = new mongoose.Schema(
+  {
+    portfolioItemId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Portfolio",
+      required: true,
+    },
+    caption: {
+      type: String,
+      required: true,
+    },
+  },
+  { _id: false }
+);
+
+const aiProfileContentSchema = new mongoose.Schema(
+  {
+    headline: {
+      type: String,
+      trim: true,
+    },
+    summary: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+    },
+    skillTags: {
+      type: [String],
+      default: [],
+    },
+    serviceDescriptions: {
+      type: [generatedServiceDescriptionSchema],
+      default: [],
+    },
+    portfolioCaptions: {
+      type: [generatedPortfolioCaptionSchema],
+      default: [],
+    },
+    generatedAt: Date,
+    approvedAt: Date,
+  },
+  { _id: false }
+);
 
 const providerSchema = new mongoose.Schema(
   {
@@ -28,17 +90,14 @@ const providerSchema = new mongoose.Schema(
         type: String,
         default: "Nigeria",
       },
-
       state: {
         type: String,
         required: true,
       },
-
       city: {
         type: String,
         required: true,
       },
-
       area: {
         type: String,
         trim: true,
@@ -104,6 +163,18 @@ const providerSchema = new mongoose.Schema(
       min: 0,
     },
 
+    aiProfile: {
+      draft: {
+        type: aiProfileContentSchema,
+        default: null,
+      },
+
+      approved: {
+        type: aiProfileContentSchema,
+        default: null,
+      },
+    },
+
     payoutAccount: {
       bankCode: {
         type: String,
@@ -138,7 +209,6 @@ const providerSchema = new mongoose.Schema(
   }
 );
 
-// Index for provider discovery
 providerSchema.index({
   "location.state": 1,
   "location.city": 1,
