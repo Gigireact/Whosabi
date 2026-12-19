@@ -23,9 +23,9 @@ const getVerifiedFileType = (buffer) => {
   // PNG
   if (
     buffer.length >= 8 &&
-    buffer.subarray(0, 8).equals(
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    )
+    buffer
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
   ) {
     return "image/png";
   }
@@ -50,6 +50,7 @@ const getVerifiedFileType = (buffer) => {
 // Submit identity document
 const submitVerification = async (req, res) => {
   let uploadedDocument = null;
+  let verificationSaved = false;
 
   try {
     const { documentType } = req.body;
@@ -155,7 +156,6 @@ const submitVerification = async (req, res) => {
 
     if (existingVerification) {
       Object.assign(existingVerification, verificationData);
-
       verification = await existingVerification.save();
     } else {
       verification = await Verification.create({
@@ -164,29 +164,41 @@ const submitVerification = async (req, res) => {
       });
     }
 
-    // Update provider verification status.
-    provider.verificationStatus = "pending";
+    // Mark the document as safely saved in the database.
+    verificationSaved = true;
+
+    // Update ONLY the identity verification status.
+    // Do not change the provider profile approval status.
+    provider.identityVerificationStatus = "pending";
     await provider.save();
 
-    // Notify active admins.
-    const admins = await User.find({
-      role: "admin",
-      isActive: true,
-    }).select("_id");
+    // Notify admins. Notification failure must not invalidate
+    // an identity document that has already been submitted.
+    try {
+      const admins = await User.find({
+        role: "admin",
+        isActive: true,
+      }).select("_id");
 
-    await Promise.all(
-      admins.map((admin) =>
-        createNotification({
-          recipient: admin._id,
-          title: "New Identity Verification",
-          message:
-            "A provider has submitted an identity document for review.",
-          type: "identity_verification_submitted",
-        })
-      )
-    );
+      await Promise.all(
+        admins.map((admin) =>
+          createNotification({
+            recipient: admin._id,
+            title: "New Identity Verification",
+            message:
+              "A provider has submitted an identity document for review.",
+            type: "identity_verification_submitted",
+          }),
+        ),
+      );
+    } catch (notificationError) {
+      console.error(
+        "Identity submission notification error:",
+        notificationError.message,
+      );
+    }
 
-    // Delete previous rejected document after successful replacement.
+    // Delete the previous rejected document after successful replacement.
     if (previousDocument?.publicId) {
       try {
         await cloudinary.uploader.destroy(previousDocument.publicId, {
@@ -196,7 +208,7 @@ const submitVerification = async (req, res) => {
       } catch (cleanupError) {
         console.error(
           "Previous verification document cleanup error:",
-          cleanupError.message
+          cleanupError.message,
         );
       }
     }
@@ -214,17 +226,14 @@ const submitVerification = async (req, res) => {
     });
   } catch (error) {
     // Clean up newly uploaded document if submission fails.
-    if (uploadedDocument?.publicId) {
+    if (uploadedDocument?.publicId && !verificationSaved) {
       try {
         await cloudinary.uploader.destroy(uploadedDocument.publicId, {
           resource_type: uploadedDocument.resourceType,
           type: "authenticated",
         });
       } catch (cleanupError) {
-        console.error(
-          "Identity document cleanup error:",
-          cleanupError.message
-        );
+        console.error("Identity document cleanup error:", cleanupError.message);
       }
     }
 

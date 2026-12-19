@@ -123,6 +123,8 @@ const getIdentityVerificationDocument = async (req, res) => {
 
 // Approve identity verification
 const approveIdentityVerification = async (req, res) => {
+  let session;
+
   try {
     const { verificationId } = req.params;
 
@@ -133,9 +135,16 @@ const approveIdentityVerification = async (req, res) => {
       });
     }
 
-    const verification = await Verification.findById(verificationId);
+    session = await mongoose.startSession();
+    session.startTransaction();
+
+    const verification = await Verification.findById(
+      verificationId
+    ).session(session);
 
     if (!verification) {
+      await session.abortTransaction();
+
       return res.status(404).json({
         success: false,
         message: "Verification record not found.",
@@ -143,35 +152,55 @@ const approveIdentityVerification = async (req, res) => {
     }
 
     if (verification.status !== "pending") {
+      await session.abortTransaction();
+
       return res.status(400).json({
         success: false,
         message: "This verification is no longer pending.",
       });
     }
 
-    const provider = await Provider.findById(verification.provider);
+    const provider = await Provider.findById(
+      verification.provider
+    ).session(session);
 
     if (!provider) {
+      await session.abortTransaction();
+
       return res.status(404).json({
         success: false,
         message: "Associated provider profile not found.",
       });
     }
 
+    // Update identity verification only.
     verification.status = "approved";
     verification.rejectionReason = null;
     verification.reviewedBy = req.user._id;
     verification.reviewedAt = new Date();
 
-    await verification.save();
+    provider.identityVerificationStatus = "approved";
 
-    await createNotification({
-      recipient: provider.user,
-      title: "Identity Verification Approved",
-      message:
-        "Congratulations! Your identity document has been approved. Your provider profile will still undergo its separate review.",
-      type: "identity_verification_approved",
-    });
+    await verification.save({ session });
+    await provider.save({ session });
+
+    await session.commitTransaction();
+
+    // Notify provider after the database transaction succeeds.
+    try {
+      await createNotification({
+        recipient: provider.user,
+        title: "Identity Verification Approved",
+        message:
+          "Congratulations! Your identity document has been approved. Your provider profile will still undergo its separate review.",
+        type: "identity_verification_approved",
+      });
+    } catch (notificationError) {
+      console.error(
+        "Identity approval notification error:",
+        notificationError.message
+      );
+    }
 
     return res.status(200).json({
       success: true,
@@ -181,20 +210,35 @@ const approveIdentityVerification = async (req, res) => {
         status: verification.status,
         reviewedAt: verification.reviewedAt,
       },
+      provider: {
+        _id: provider._id,
+        identityVerificationStatus: provider.identityVerificationStatus,
+        verificationStatus: provider.verificationStatus,
+      },
     });
   } catch (error) {
+    if (session?.inTransaction()) {
+      await session.abortTransaction();
+    }
+
     console.error("Approve identity verification error:", error);
 
     return res.status(500).json({
       success: false,
       message: "Failed to approve identity verification.",
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
 
 // Reject identity verification
 const rejectIdentityVerification = async (req, res) => {
+  let session;
+
   try {
     const { verificationId } = req.params;
     const { reason } = req.body;
@@ -217,9 +261,16 @@ const rejectIdentityVerification = async (req, res) => {
       });
     }
 
-    const verification = await Verification.findById(verificationId);
+    session = await mongoose.startSession();
+    session.startTransaction();
+
+    const verification = await Verification.findById(
+      verificationId
+    ).session(session);
 
     if (!verification) {
+      await session.abortTransaction();
+
       return res.status(404).json({
         success: false,
         message: "Verification record not found.",
@@ -227,34 +278,54 @@ const rejectIdentityVerification = async (req, res) => {
     }
 
     if (verification.status !== "pending") {
+      await session.abortTransaction();
+
       return res.status(400).json({
         success: false,
         message: "This verification is no longer pending.",
       });
     }
 
-    const provider = await Provider.findById(verification.provider);
+    const provider = await Provider.findById(
+      verification.provider
+    ).session(session);
 
     if (!provider) {
+      await session.abortTransaction();
+
       return res.status(404).json({
         success: false,
         message: "Associated provider profile not found.",
       });
     }
 
+    // Update identity verification only.
     verification.status = "rejected";
     verification.rejectionReason = reason.trim();
     verification.reviewedBy = req.user._id;
     verification.reviewedAt = new Date();
 
-    await verification.save();
+    provider.identityVerificationStatus = "rejected";
 
-    await createNotification({
-      recipient: provider.user,
-      title: "Identity Verification Rejected",
-      message: `Your identity verification was rejected. Reason: ${reason.trim()}. Please review the reason and submit a new document.`,
-      type: "identity_verification_rejected",
-    });
+    await verification.save({ session });
+    await provider.save({ session });
+
+    await session.commitTransaction();
+
+    // Notify provider after the database transaction succeeds.
+    try {
+      await createNotification({
+        recipient: provider.user,
+        title: "Identity Verification Rejected",
+        message: `Your identity verification was rejected. Reason: ${reason.trim()}. Please review the reason and submit a new document.`,
+        type: "identity_verification_rejected",
+      });
+    } catch (notificationError) {
+      console.error(
+        "Identity rejection notification error:",
+        notificationError.message
+      );
+    }
 
     return res.status(200).json({
       success: true,
@@ -265,14 +336,27 @@ const rejectIdentityVerification = async (req, res) => {
         rejectionReason: verification.rejectionReason,
         reviewedAt: verification.reviewedAt,
       },
+      provider: {
+        _id: provider._id,
+        identityVerificationStatus: provider.identityVerificationStatus,
+        verificationStatus: provider.verificationStatus,
+      },
     });
   } catch (error) {
+    if (session?.inTransaction()) {
+      await session.abortTransaction();
+    }
+
     console.error("Reject identity verification error:", error);
 
     return res.status(500).json({
       success: false,
       message: "Failed to reject identity verification.",
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 

@@ -1,4 +1,5 @@
 const Provider = require("../models/provider.models");
+const demoProviders = require("../data/demoProviders");
 const {
   client: paystack,
   isTestModeConfigured,
@@ -300,10 +301,118 @@ const setupPayoutAccount = async (req, res) => {
 };
 
 
+const getDemoProviders = async (req, res) => {
+  try {
+    const {
+      providerCategory,
+      service,
+      city,
+      area,
+      search,
+      page = 1,
+      limit = 20,
+    } = req.query;
+
+    let filteredProviders = [...demoProviders];
+
+    // Filter by provider type: artisan or digital_freelancer
+    if (providerCategory) {
+      filteredProviders = filteredProviders.filter(
+        (provider) =>
+          provider.providerCategory.toLowerCase() ===
+          providerCategory.toLowerCase()
+      );
+    }
+
+    // Filter by service
+    if (service) {
+      filteredProviders = filteredProviders.filter((provider) =>
+        provider.service.toLowerCase().includes(service.toLowerCase())
+      );
+    }
+
+    // Filter by city
+    if (city) {
+      filteredProviders = filteredProviders.filter(
+        (provider) =>
+          provider.city.toLowerCase() === city.toLowerCase()
+      );
+    }
+
+    // Filter by area
+    if (area) {
+      filteredProviders = filteredProviders.filter(
+        (provider) =>
+          provider.area.toLowerCase() === area.toLowerCase()
+      );
+    }
+
+    // Search provider name, service, city or area
+    if (search) {
+      const searchTerm = search.toLowerCase();
+
+      filteredProviders = filteredProviders.filter((provider) => {
+        return (
+          provider.name.toLowerCase().includes(searchTerm) ||
+          provider.service.toLowerCase().includes(searchTerm) ||
+          provider.city.toLowerCase().includes(searchTerm) ||
+          provider.area.toLowerCase().includes(searchTerm)
+        );
+      });
+    }
+
+    const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+    const pageLimit = Math.min(
+      Math.max(parseInt(limit, 10) || 20, 1),
+      100
+    );
+
+    const total = filteredProviders.length;
+    const totalPages = Math.ceil(total / pageLimit);
+    const startIndex = (currentPage - 1) * pageLimit;
+
+    const providers = filteredProviders.slice(
+      startIndex,
+      startIndex + pageLimit
+    ).map((provider) => ({
+      ...provider,
+      currency: "NGN",
+      source: "demo",
+      isDemo: true,
+      isBookable: false,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      message: "Demo providers retrieved successfully.",
+      data: {
+        providers,
+        pagination: {
+          total,
+          page: currentPage,
+          limit: pageLimit,
+          totalPages,
+          hasNextPage: currentPage < totalPages,
+          hasPreviousPage: currentPage > 1,
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Get demo providers error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve demo providers.",
+    });
+  }
+};
+
+
 module.exports = {
   createProviderProfile,
   getMyProviderProfile,
   updateMyProviderProfile,
   getPaystackBanks,
   setupPayoutAccount,
+  getDemoProviders,
 };

@@ -1,7 +1,6 @@
 const Service = require("../models/service.models");
 const Provider = require("../models/provider.models");
 
-
 // Escape special regex characters in user search input
 const escapeRegex = (value) => {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -28,6 +27,14 @@ const createService = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Create a provider profile before adding services.",
+      });
+    }
+
+    if (provider.verificationStatus !== "approved") {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Your provider profile must be approved before you can publish services.",
       });
     }
 
@@ -110,6 +117,13 @@ const updateService = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Provider profile not found.",
+      });
+    }
+
+    if (provider.verificationStatus !== "approved") {
+      return res.status(403).json({
+        success: false,
+        message: "Only approved providers can update their services.",
       });
     }
 
@@ -201,7 +215,6 @@ const deleteService = async (req, res) => {
   }
 };
 
-
 const getPublicServices = async (req, res) => {
   try {
     const {
@@ -223,8 +236,7 @@ const getPublicServices = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Provider category must be artisan or digital_freelancer.",
+        message: "Provider category must be artisan or digital_freelancer.",
       });
     }
 
@@ -266,10 +278,7 @@ const getPublicServices = async (req, res) => {
 
     // Filter by the service's category
     if (category) {
-      serviceFilter.category = new RegExp(
-        `^${escapeRegex(category)}$`,
-        "i",
-      );
+      serviceFilter.category = new RegExp(`^${escapeRegex(category)}$`, "i");
     }
 
     // Search service title and description
@@ -292,7 +301,7 @@ const getPublicServices = async (req, res) => {
       Service.find(serviceFilter)
         .populate(
           "provider",
-          "businessName bio location providerCategory averageRating totalReviews",
+          "businessName bio location providerCategory averageRating totalReviews aiProfile.approved",
         )
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -323,7 +332,6 @@ const getPublicServices = async (req, res) => {
   }
 };
 
-
 const getPublicService = async (req, res) => {
   try {
     const service = await Service.findOne({
@@ -333,8 +341,8 @@ const getPublicService = async (req, res) => {
       path: "provider",
       match: { verificationStatus: "approved" },
       select:
-       "businessName bio location experience skills categories providerCategory averageRating totalReviews isAvailable",
-      });
+        "businessName bio location experience skills categories providerCategory averageRating totalReviews isAvailable aiProfile.approved",
+    });
 
     // Also handles services belonging to unapproved providers
     if (!service || !service.provider) {
@@ -358,7 +366,6 @@ const getPublicService = async (req, res) => {
     });
   }
 };
-
 
 module.exports = {
   createService,

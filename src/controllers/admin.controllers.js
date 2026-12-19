@@ -6,30 +6,52 @@ const Report = require("../models/report.models");
 const createNotification = require("../helpers/createNotification");
 
 
-
 const getPendingVerifications = async (req, res) => {
   try {
     const providers = await Provider.find({
       verificationStatus: "pending",
     })
       .populate("user", "firstName lastName email phone")
-      .sort({ createdAt: 1 });
+      .sort({ createdAt: 1 })
+      .lean();
+
+    const providerIds = providers.map((provider) => provider._id);
+
+    const identityVerifications = await Verification.find({
+      provider: { $in: providerIds },
+    })
+      .select("provider status documentType reviewedAt")
+      .lean();
+
+    const verificationMap = new Map(
+      identityVerifications.map((item) => [
+        item.provider.toString(),
+        item,
+      ])
+    );
+
+    const results = providers.map((provider) => ({
+      ...provider,
+      identityVerification:
+        verificationMap.get(provider._id.toString()) || null,
+    }));
 
     return res.status(200).json({
       success: true,
-      message: "Pending provider verifications retrieved successfully.",
-      results: providers.length,
-      data: { providers },
+      message: "Pending provider profiles retrieved successfully.",
+      count: results.length,
+      data: { providers: results },
     });
   } catch (error) {
-    console.error("Get pending verifications error:", error);
+    console.error("Get pending provider profiles error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to retrieve pending verifications.",
+      message: "Unable to retrieve pending provider profiles.",
     });
   }
 };
+
 
 // Admin: Get all disputed bookings
 // Admin: Get open disputes
@@ -191,14 +213,27 @@ const approveProvider = async (req, res) => {
     if (!provider) {
       return res.status(404).json({
         success: false,
-        message: "Provider profile not found.",
+        message: "Provider not found.",
       });
     }
 
     if (provider.verificationStatus !== "pending") {
       return res.status(400).json({
         success: false,
-        message: "Only pending providers can be approved.",
+        message: "Provider is not awaiting profile approval.",
+      });
+    }
+
+    // Identity verification must already be approved.
+    const identityVerification = await require("../models/verification.models").findOne({
+      provider: provider._id,
+      status: "approved",
+    });
+
+    if (!identityVerification) {
+      return res.status(400).json({
+        success: false,
+        message: "Provider must pass identity verification before profile approval.",
       });
     }
 
@@ -209,18 +244,22 @@ const approveProvider = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Provider approved successfully.",
-      data: { provider },
+      message: "Provider profile approved successfully.",
+      data: {
+        providerId: provider._id,
+        verificationStatus: provider.verificationStatus,
+      },
     });
   } catch (error) {
     console.error("Approve provider error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to approve provider.",
+      message: "Failed to approve provider.",
     });
   }
 };
+
 
 
 const rejectProvider = async (req, res) => {
@@ -242,7 +281,7 @@ const rejectProvider = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "A rejection reason is required (maximum 500 characters).",
+        message: "A rejection reason of up to 500 characters is required.",
       });
     }
 
@@ -251,14 +290,14 @@ const rejectProvider = async (req, res) => {
     if (!provider) {
       return res.status(404).json({
         success: false,
-        message: "Provider profile not found.",
+        message: "Provider not found.",
       });
     }
 
     if (provider.verificationStatus !== "pending") {
       return res.status(400).json({
         success: false,
-        message: "Only pending providers can be rejected.",
+        message: "Provider is not awaiting profile approval.",
       });
     }
 
@@ -269,15 +308,19 @@ const rejectProvider = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Provider rejected successfully.",
-      data: { provider },
+      message: "Provider profile rejected successfully.",
+      data: {
+        providerId: provider._id,
+        verificationStatus: provider.verificationStatus,
+        rejectionReason: provider.verificationReason,
+      },
     });
   } catch (error) {
     console.error("Reject provider error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to reject provider.",
+      message: "Failed to reject provider.",
     });
   }
 };
