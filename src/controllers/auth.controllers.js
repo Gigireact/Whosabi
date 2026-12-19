@@ -5,6 +5,20 @@ const sendEmail = require("../helpers/sendEmail");
 const RefreshToken = require("../models/refreshToken.models");
 const { accessSecret, refreshSecret } = require("../configs/jwt");
 
+// Generate a cryptographically secure 6-digit OTP
+const generateOtp = () => {
+  return crypto.randomInt(100000, 1000000).toString();
+};
+
+// Hash OTP using HMAC so a database leak does not expose
+// easily guessable six-digit OTP hashes.
+const hashOtp = (otp) => {
+  return crypto
+    .createHmac("sha256", accessSecret)
+    .update(`whosabi-email-verification:${otp}`)
+    .digest("hex");
+};
+
 // Register a new user
 const register = async (req, res) => {
   try {
@@ -19,33 +33,40 @@ const register = async (req, res) => {
       });
     }
 
-    const verificationToken = crypto.randomBytes(32).toString("hex");
-
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(verificationToken)
-      .digest("hex");
+    const otp = generateOtp();
+    const hashedOtp = hashOtp(otp);
+    const now = new Date();
 
     const user = await User.create({
       firstName,
       lastName,
       email,
       password,
-      phone,
-      emailVerificationToken: hashedToken,
-      emailVerificationExpires: Date.now() + 24 * 60 * 60 * 1000,
-    });
+      phone: phone || undefined,
 
-    const verificationUrl = `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
+      isEmailVerified: false,
+      isPhoneVerified: false,
+
+      emailVerificationOtp: hashedOtp,
+      emailVerificationOtpExpires: new Date(
+        now.getTime() + 10 * 60 * 1000
+      ),
+
+      emailVerificationAttempts: 0,
+      emailVerificationLastSentAt: now,
+      emailVerificationResendCount: 1,
+      emailVerificationResendWindowStart: now,
+    });
 
     try {
       await sendEmail({
         to: user.email,
-        subject: "Verify your WhoSabi account",
-        template: "emailVerification.ejs",
+        subject: "Your WhoSabi verification code",
+        template: "emailVerificationOtp.ejs",
         data: {
           firstName: user.firstName,
-          verificationUrl,
+          otp,
+          expiresInMinutes: 10,
         },
       });
     } catch (emailError) {
@@ -60,7 +81,7 @@ const register = async (req, res) => {
     return res.status(201).json({
       success: true,
       message:
-        "Registration successful. Please check your email to verify your account.",
+        "Registration successful. Please check your email for your verification code.",
     });
   } catch (error) {
     console.error("Registration error:", error);
@@ -75,32 +96,84 @@ const register = async (req, res) => {
 // Verify user email
 const verifyEmail = async (req, res) => {
   try {
-    const { token } = req.body;
+    const { email, otp } = req.body;
 
-    if (!token) {
+    if (!email || !otp) {
       return res.status(400).json({
         success: false,
-        message: "Verification token is required",
+        message: "Email and verification code are required.",
       });
     }
 
-    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
-
-    const user = await User.findOne({
-      emailVerificationToken: hashedToken,
-      emailVerificationExpires: { $gt: Date.now() },
-    }).select("+emailVerificationToken +emailVerificationExpires");
+    const user = await User.findOne({ email }).select(
+      "+emailVerificationOtp " +
+      "+emailVerificationOtpExpires " +
+      "+emailVerificationAttempts"
+    );
 
     if (!user) {
       return res.status(400).json({
         success: false,
-        message: "Invalid or expired verification link",
+        message: "Invalid email or verification code.",
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return res.status(200).json({
+        success: true,
+        message: "Your email is already verified.",
+      });
+    }
+
+    if (
+      !user.emailVerificationOtp ||
+      !user.emailVerificationOtpExpires ||
+      user.emailVerificationOtpExpires <= new Date()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Your verification code has expired. Please request a new one.",
+      });
+    }
+
+    if (user.emailVerificationAttempts >= 5) {
+      return res.status(429).json({
+        success: false,
+        message: "Too many incorrect attempts. Please request a new code.",
+      });
+    }
+
+    const hashedOtp = hashOtp(otp);
+
+    if (hashedOtp !== user.emailVerificationOtp) {
+      user.emailVerificationAttempts += 1;
+
+      if (user.emailVerificationAttempts >= 5) {
+        user.emailVerificationOtp = undefined;
+        user.emailVerificationOtpExpires = undefined;
+      }
+
+      await user.save();
+
+      return res.status(400).json({
+        success: false,
+        message:
+          user.emailVerificationAttempts >= 5
+            ? "Too many incorrect attempts. Please request a new code."
+            : "Incorrect verification code.",
+        attemptsRemaining: Math.max(
+          0,
+          5 - user.emailVerificationAttempts
+        ),
       });
     }
 
     user.isEmailVerified = true;
-    user.emailVerificationToken = undefined;
-    user.emailVerificationExpires = undefined;
+
+    user.emailVerificationOtp = undefined;
+    user.emailVerificationOtpExpires = undefined;
+    user.emailVerificationAttempts = 0;
+    user.emailVerificationLastSentAt = undefined;
 
     await user.save();
 
@@ -113,7 +186,7 @@ const verifyEmail = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Something went wrong while verifying your email",
+      message: "Something went wrong while verifying your email.",
     });
   }
 };
@@ -558,61 +631,99 @@ const resetPassword = async (req, res) => {
 };
 
 
-
-
 const resendVerificationEmail = async (req, res) => {
   try {
     const { email } = req.body;
 
-    const user = await User.findOne({ email });
+    const genericResponse = {
+      success: true,
+      message:
+        "If an unverified account exists with this email, a verification code will be sent.",
+    };
 
-    // Use a generic response to avoid revealing account information
+    const user = await User.findOne({ email }).select(
+      "+emailVerificationOtp " +
+      "+emailVerificationOtpExpires " +
+      "+emailVerificationAttempts " +
+      "+emailVerificationLastSentAt " +
+      "+emailVerificationResendCount " +
+      "+emailVerificationResendWindowStart"
+    );
+
     if (!user || user.isEmailVerified) {
-      return res.status(200).json({
-        success: true,
-        message:
-          "If an unverified account exists with this email, a verification link will be sent.",
-      });
+      return res.status(200).json(genericResponse);
     }
 
-    // Generate a new verification token
-    const verificationToken = crypto.randomBytes(32).toString("hex");
+    const now = new Date();
+    const oneHour = 60 * 60 * 1000;
+    const cooldown = 60 * 1000;
 
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(verificationToken)
-      .digest("hex");
+    let resendCount = user.emailVerificationResendCount || 0;
+    let windowStart = user.emailVerificationResendWindowStart;
 
-    // Update the user's verification token and expiry
-    user.emailVerificationToken = hashedToken;
-    user.emailVerificationExpires = Date.now() + 24 * 60 * 60 * 1000;
+    // Reset resend counter after one hour
+    if (!windowStart || now - windowStart >= oneHour) {
+      resendCount = 0;
+      windowStart = now;
+    }
+
+    // Enforce 60-second cooldown
+    if (
+      user.emailVerificationLastSentAt &&
+      now - user.emailVerificationLastSentAt < cooldown
+    ) {
+      return res.status(200).json(genericResponse);
+    }
+
+    // Maximum five sends within one hour
+    if (resendCount >= 5) {
+      return res.status(200).json(genericResponse);
+    }
+
+    const otp = generateOtp();
+
+    user.emailVerificationOtp = hashOtp(otp);
+    user.emailVerificationOtpExpires = new Date(
+      now.getTime() + 10 * 60 * 1000
+    );
+
+    user.emailVerificationAttempts = 0;
+    user.emailVerificationLastSentAt = now;
+    user.emailVerificationResendCount = resendCount + 1;
+    user.emailVerificationResendWindowStart = windowStart;
 
     await user.save();
 
-    // Create the verification link
-    const verificationUrl = `${process.env.CLIENT_URL}/verify-email?token=${verificationToken}`;
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: "Your new WhoSabi verification code",
+        template: "emailVerificationOtp.ejs",
+        data: {
+          firstName: user.firstName,
+          otp,
+          expiresInMinutes: 10,
+        },
+      });
+    } catch (emailError) {
+      user.emailVerificationOtp = undefined;
+      user.emailVerificationOtpExpires = undefined;
 
-    // Send the new verification email
-    await sendEmail({
-      to: user.email,
-      subject: "Verify your WhoSabi account",
-      template: "emailVerification.ejs",
-      data: {
-        firstName: user.firstName,
-        verificationUrl,
-      },
-    });
+      await user.save();
+
+      throw emailError;
+    }
 
     return res.status(200).json({
       success: true,
-      message: "A new verification link has been sent to your email.",
+      message: "A new verification code has been sent to your email.",
     });
   } catch (error) {
     console.error("Resend verification error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to resend verification email. Please try again.",
+      message: "Unable to resend verification code. Please try again.",
     });
   }
 };

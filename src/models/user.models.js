@@ -51,19 +51,47 @@ const userSchema = new mongoose.Schema(
       default: false,
     },
 
-    isActive: {
+    isPhoneVerified: {
       type: Boolean,
-      default: true,
+      default: false,
     },
 
-    emailVerificationToken: {
+    // Email OTP verification
+    emailVerificationOtp: {
       type: String,
       select: false,
     },
 
-    emailVerificationExpires: {
+    emailVerificationOtpExpires: {
       type: Date,
       select: false,
+    },
+
+    emailVerificationAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+
+    emailVerificationLastSentAt: {
+      type: Date,
+      select: false,
+    },
+
+    emailVerificationResendCount: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+
+    emailVerificationResendWindowStart: {
+      type: Date,
+      select: false,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true,
     },
 
     passwordResetToken: {
@@ -82,7 +110,7 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
 );
 
 // Hash password before saving

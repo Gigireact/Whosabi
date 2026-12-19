@@ -83,10 +83,30 @@ const resendVerificationValidator = [
     .normalizeEmail(),
 ];
 
+const verifyEmailValidator = [
+  body("email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Enter a valid email address")
+    .normalizeEmail(),
+
+  body("otp")
+    .trim()
+    .notEmpty()
+    .withMessage("Verification code is required")
+    .isLength({ min: 6, max: 6 })
+    .withMessage("Verification code must contain 6 digits")
+    .isNumeric()
+    .withMessage("Verification code must contain only numbers"),
+];
+
 module.exports = {
   registerValidator,
   loginValidator,
   resendVerificationValidator,
   forgotPasswordValidator,
   resetPasswordValidator,
+  verifyEmailValidator,
 };

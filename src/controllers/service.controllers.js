@@ -1,5 +1,6 @@
 const Service = require("../models/service.models");
 const Provider = require("../models/provider.models");
+const demoProviders = require("../data/demoProviders");
 
 // Escape special regex characters in user search input
 const escapeRegex = (value) => {
@@ -215,6 +216,7 @@ const deleteService = async (req, res) => {
   }
 };
 
+
 const getPublicServices = async (req, res) => {
   try {
     const {
@@ -223,15 +225,16 @@ const getPublicServices = async (req, res) => {
       search,
       state,
       city,
+      area,
       page = 1,
       limit = 10,
     } = req.query;
 
-    // Validate the provider category if supplied
+    // Validate provider category
     if (
       providerCategory &&
       !["artisan", "digital_freelancer"].includes(
-        providerCategory.toLowerCase(),
+        providerCategory.toLowerCase()
       )
     ) {
       return res.status(400).json({
@@ -240,48 +243,59 @@ const getPublicServices = async (req, res) => {
       });
     }
 
-    // Find only approved providers
+    // Validate and prepare pagination
+    const pageNumber = Math.max(1, parseInt(page, 10) || 1);
+    const limitNumber = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
+    const skip = (pageNumber - 1) * limitNumber;
+
+    // -----------------------------
+    // 1. FIND REAL PROVIDER SERVICES
+    // -----------------------------
+
     const providerFilter = {
       verificationStatus: "approved",
     };
 
-    // Filter by Artisan or Digital Freelancer
     if (providerCategory) {
       providerFilter.providerCategory = providerCategory.toLowerCase();
     }
 
-    // Filter providers by state
     if (state) {
       providerFilter["location.state"] = new RegExp(
         `^${escapeRegex(state)}$`,
-        "i",
+        "i"
       );
     }
 
-    // Filter providers by city
     if (city) {
       providerFilter["location.city"] = new RegExp(
         `^${escapeRegex(city)}$`,
-        "i",
+        "i"
+      );
+    }
+
+    if (area) {
+      providerFilter["location.area"] = new RegExp(
+        `^${escapeRegex(area)}$`,
+        "i"
       );
     }
 
     const providers = await Provider.find(providerFilter).select("_id");
-
     const providerIds = providers.map((provider) => provider._id);
 
-    // Only return active services belonging to approved providers
     const serviceFilter = {
       provider: { $in: providerIds },
       isActive: true,
     };
 
-    // Filter by the service's category
     if (category) {
-      serviceFilter.category = new RegExp(`^${escapeRegex(category)}$`, "i");
+      serviceFilter.category = new RegExp(
+        `^${escapeRegex(category)}$`,
+        "i"
+      );
     }
 
-    // Search service title and description
     if (search) {
       const searchRegex = new RegExp(escapeRegex(search), "i");
 
@@ -291,36 +305,158 @@ const getPublicServices = async (req, res) => {
       ];
     }
 
-    // Pagination
-    const pageNumber = Math.max(1, parseInt(page, 10) || 1);
-    const limitNumber = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
+    // -----------------------------
+    // 2. FILTER DEMO PROVIDERS
+    // -----------------------------
 
-    const skip = (pageNumber - 1) * limitNumber;
+    let filteredDemoProviders = [...demoProviders];
 
-    const [services, total] = await Promise.all([
-      Service.find(serviceFilter)
+    if (providerCategory) {
+      filteredDemoProviders = filteredDemoProviders.filter(
+        (provider) =>
+          provider.providerCategory === providerCategory.toLowerCase()
+      );
+    }
+
+    if (category) {
+      filteredDemoProviders = filteredDemoProviders.filter((provider) =>
+        provider.service.toLowerCase().includes(category.toLowerCase())
+      );
+    }
+
+    if (city) {
+      filteredDemoProviders = filteredDemoProviders.filter(
+        (provider) =>
+          provider.city.toLowerCase() === city.toLowerCase()
+      );
+    }
+
+    // The supplied demo dataset has a broad city/location label
+    // and a separate area field, but no separate state field.
+    if (state) {
+      filteredDemoProviders = filteredDemoProviders.filter(
+        (provider) =>
+          provider.city.toLowerCase() === state.toLowerCase()
+      );
+    }
+
+    if (area) {
+      filteredDemoProviders = filteredDemoProviders.filter(
+        (provider) =>
+          provider.area.toLowerCase() === area.toLowerCase()
+      );
+    }
+
+    if (search) {
+      const searchRegex = new RegExp(escapeRegex(search), "i");
+
+      filteredDemoProviders = filteredDemoProviders.filter((provider) =>
+        searchRegex.test(provider.name) ||
+        searchRegex.test(provider.service) ||
+        searchRegex.test(provider.city) ||
+        searchRegex.test(provider.area)
+      );
+    }
+
+    // Convert demo providers into a service-like response structure
+    const demoServices = filteredDemoProviders.map((provider) => ({
+      id: `demo_service_${provider.id}`,
+      title: provider.service,
+      category: provider.service,
+      price: provider.priceFrom,
+      pricingType: "starting_from",
+      currency: "NGN",
+      provider: {
+        id: provider.id,
+        businessName: provider.name,
+        providerCategory: provider.providerCategory,
+        location: {
+          city: provider.city,
+          area: provider.area,
+        },
+        averageRating: provider.rating,
+        totalReviews: provider.reviewCount,
+        demoVerificationStatus: provider.demoVerificationStatus,
+        verificationLabel: provider.verificationLabel,
+      },
+      source: "demo",
+      isDemo: true,
+      isBookable: false,
+      availability: provider.availability,
+    }));
+
+    // -----------------------------
+    // 3. COUNT BOTH SOURCES
+    // -----------------------------
+
+    const [realTotal, demoTotal] = await Promise.all([
+      Service.countDocuments(serviceFilter),
+      Promise.resolve(demoServices.length),
+    ]);
+
+    const total = realTotal + demoTotal;
+    const totalPages = Math.ceil(total / limitNumber);
+
+    // -----------------------------
+    // 4. PAGINATE COMBINED RESULTS
+    // -----------------------------
+
+    // Real services appear first.
+    // Demo services follow real services.
+
+    const realStart = Math.min(skip, realTotal);
+    const realEnd = Math.min(skip + limitNumber, realTotal);
+    const realLimit = Math.max(0, realEnd - realStart);
+
+    let realServices = [];
+
+    if (realLimit > 0) {
+      realServices = await Service.find(serviceFilter)
         .populate(
           "provider",
-          "businessName bio location providerCategory averageRating totalReviews aiProfile.approved",
+          "businessName bio location providerCategory averageRating totalReviews aiProfile.approved"
         )
         .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limitNumber),
+        .skip(realStart)
+        .limit(realLimit);
+    }
 
-      Service.countDocuments(serviceFilter),
-    ]);
+    // Calculate which demo records belong on this page
+    const demoStart = Math.max(0, skip - realTotal);
+    const demoEnd = Math.min(
+      demoTotal,
+      Math.max(0, skip + limitNumber - realTotal)
+    );
+
+    const pageDemoServices = demoServices.slice(demoStart, demoEnd);
+
+    const combinedServices = [
+      ...realServices.map((service) => ({
+        ...service.toObject(),
+        source: "real",
+        isDemo: false,
+        isBookable: true,
+      })),
+      ...pageDemoServices,
+    ];
 
     return res.status(200).json({
       success: true,
       message: "Services retrieved successfully.",
-      results: services.length,
+      results: combinedServices.length,
       pagination: {
         total,
+        realTotal,
+        demoTotal,
         page: pageNumber,
         limit: limitNumber,
-        totalPages: Math.ceil(total / limitNumber),
+        totalPages,
+        hasNextPage: pageNumber < totalPages,
+        hasPreviousPage: pageNumber > 1,
       },
-      data: { services },
+      data: {
+        services: combinedServices,
+      },
     });
   } catch (error) {
     console.error("Get public services error:", error);
@@ -331,6 +467,7 @@ const getPublicServices = async (req, res) => {
     });
   }
 };
+
 
 const getPublicService = async (req, res) => {
   try {

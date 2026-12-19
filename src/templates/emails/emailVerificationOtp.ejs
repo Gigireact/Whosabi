@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify your WhoSabi account</title>
+</head>
+
+<body style="margin: 0; padding: 30px; background: #f4f4f4; font-family: Arial, sans-serif;">
+
+  <div style="max-width: 500px; margin: auto; padding: 35px; background: #ffffff; border-radius: 10px;">
+
+    <h2 style="color: #222;">Welcome to WhoSabi, <%= firstName %>!</h2>
+
+    <p style="color: #555; line-height: 1.6;">
+      Thank you for creating an account with WhoSabi.
+      Please use the verification code below to verify your email address.
+    </p>
+
+    <div style="margin: 30px 0; padding: 20px; background: #f4f4f4; text-align: center; border-radius: 8px;">
+      <h1 style="margin: 0; letter-spacing: 10px; color: #222;">
+        <%= otp %>
+      </h1>
+    </div>
+
+    <p style="color: #555;">
+      This code expires in <strong><%= expiresInMinutes %> minutes</strong>.
+    </p>
+
+    <p style="color: #777; font-size: 13px;">
+      If you did not create this account, you can safely ignore this email.
+    </p>
+
+    <p style="margin-top: 30px; color: #222;">
+      The WhoSabi Team
+    </p>
+
+  </div>
+
+</body>
+</html>

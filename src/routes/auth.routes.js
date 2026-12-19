@@ -18,6 +18,7 @@ const {
   resendVerificationValidator,
   forgotPasswordValidator,
   resetPasswordValidator,
+  verifyEmailValidator,
 } = require("../validators/auth.validators");
 
 const validate = require("../middlewares/validate");
@@ -26,8 +27,12 @@ const validate = require("../middlewares/validate");
 router.post("/register", registerValidator, validate, register);
 
 // Verify email
-router.post("/verify-email", verifyEmail);
-
+router.post(
+  "/verify-email",
+  verifyEmailValidator,
+  validate,
+  verifyEmail
+);
 // Login
 router.post("/login", loginValidator, validate, login);
 router.post("/refresh-token", refreshAccessToken);
