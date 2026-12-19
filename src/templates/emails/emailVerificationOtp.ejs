@@ -7,72 +7,74 @@
   <title>Verify your WhoSabi account</title>
 </head>
 
-<body style="margin:0; padding:0; background-color:#F7F7FB; -webkit-text-size-adjust:100%;">
+<body style="margin:0; padding:0; background-color:#F4F5F7; -webkit-text-size-adjust:100%;">
 
   <!-- Inbox preview text -->
-  <div style="display:none; max-height:0; overflow:hidden; opacity:0; color:#F7F7FB;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0; color:#F4F5F7;">
     Your WhoSabi verification code is <%= otp %>. It expires in <%= expiresInMinutes %> minutes.
   </div>
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F7FB" style="background-color:#F7F7FB;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F4F5F7" style="background-color:#F4F5F7;">
     <tr>
       <td align="center" style="padding:32px 16px;">
 
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:560px;">
 
-          <!-- Header -->
+          <!-- Red top stripe -->
           <tr>
-            <td bgcolor="#141C4A" align="center" style="background-color:#141C4A; border-radius:20px 20px 0 0; padding:36px 32px 32px;">
-              <div style="font-family:Georgia, 'Times New Roman', serif; font-size:30px; font-weight:bold; letter-spacing:-0.5px; color:#FFFFFF;">
-                Who<span style="color:#F2B134;">Sabi</span>
-              </div>
-              <div style="margin:18px auto 0; width:48px; height:4px; background-color:#F2B134; border-radius:2px; line-height:4px; font-size:0;">&nbsp;</div>
+            <td height="6" bgcolor="#E61E3A" style="height:6px; background-color:#E61E3A; border-radius:20px 20px 0 0; font-size:0; line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- Logo -->
+          <tr>
+            <td bgcolor="#FFFFFF" align="center" style="background-color:#FFFFFF; padding:32px 32px 8px; border-left:1px solid #E4E5E9; border-right:1px solid #E4E5E9;">
+              <img src="https://res.cloudinary.com/lqlypxj2/image/upload/v1797651658/WhoSabi_Logo_on_White.png" alt="WhoSabi" width="170" style="display:block; width:170px; max-width:100%; height:auto; border:0; font-family:Arial, Helvetica, sans-serif; font-size:24px; font-weight:bold; color:#E61E3A;" />
             </td>
           </tr>
 
           <!-- Body -->
           <tr>
-            <td bgcolor="#FFFFFF" style="background-color:#FFFFFF; padding:40px 36px 36px; font-family:Arial, Helvetica, sans-serif; border-left:1px solid #DDE1F5; border-right:1px solid #DDE1F5;">
+            <td bgcolor="#FFFFFF" style="background-color:#FFFFFF; padding:24px 36px 36px; font-family:Arial, Helvetica, sans-serif; border-left:1px solid #E4E5E9; border-right:1px solid #E4E5E9;">
 
-              <h1 style="margin:0 0 12px; font-family:Georgia, 'Times New Roman', serif; font-size:26px; line-height:1.25; color:#14172B;">
-                Hi <%= firstName %>, let’s verify your email
+              <h1 style="margin:0 0 12px; text-align:center; font-family:Arial, Helvetica, sans-serif; font-size:26px; line-height:1.25; font-weight:bold; color:#16181F;">
+                Hi <%= firstName %>, verify your email
               </h1>
 
-              <p style="margin:0 0 28px; font-size:16px; line-height:1.65; color:#4A4D63;">
+              <p style="margin:0 0 28px; text-align:center; font-size:16px; line-height:1.65; color:#5F626C;">
                 Welcome to WhoSabi. Enter this code in the app to confirm your email address and finish setting up your account.
               </p>
 
               <!-- OTP tiles -->
-              <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 12px;">
+              <table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
                 <tr>
-                  <% String(otp).split('').forEach(function (digit) { %>
-                  <td align="center" bgcolor="#EEF0FA" width="46" height="58" style="background-color:#EEF0FA; border:1px solid #DDE1F5; border-radius:12px; width:46px; height:58px; font-family:'Courier New', Courier, monospace; font-size:30px; font-weight:bold; color:#26358A;">
+                  <% String(otp).split('').forEach(function (digit, i, all) { %>
+                  <td align="center" bgcolor="#FDECEF" width="48" height="60" style="background-color:#FDECEF; border:1px solid #F6C4CC; border-radius:12px; width:48px; height:60px; font-family:'Courier New', Courier, monospace; font-size:32px; font-weight:bold; color:#E61E3A;">
                     <%= digit %>
                   </td>
-                  <td width="6" style="width:6px; font-size:0; line-height:0;">&nbsp;</td>
+                  <% if (i < all.length - 1) { %><td width="6" style="width:6px; font-size:0; line-height:0;">&nbsp;</td><% } %>
                   <% }); %>
                 </tr>
               </table>
 
-              <p style="margin:16px 0 0; text-align:center; font-size:14px; color:#4A4D63;">
-                This code expires in <strong style="color:#14172B;"><%= expiresInMinutes %> minutes</strong>.
+              <p style="margin:20px 0 0; text-align:center; font-size:14px; color:#5F626C;">
+                This code expires in <strong style="color:#16181F;"><%= expiresInMinutes %> minutes</strong>.
               </p>
 
               <!-- Divider -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0 24px;">
-                <tr><td height="1" bgcolor="#DDE1F5" style="height:1px; background-color:#DDE1F5; font-size:0; line-height:0;">&nbsp;</td></tr>
+                <tr><td height="1" bgcolor="#ADB0B8" style="height:1px; background-color:#E4E5E9; font-size:0; line-height:0;">&nbsp;</td></tr>
               </table>
 
               <!-- Safety note -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <tr>
-                  <td bgcolor="#FEF7E6" style="background-color:#FEF7E6; border-left:4px solid #F2B134; border-radius:8px; padding:14px 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:1.6; color:#5C4A12;">
+                  <td bgcolor="#F4F5F7" style="background-color:#F4F5F7; border-left:4px solid #E61E3A; border-radius:8px; padding:14px 16px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:1.6; color:#3C3F48;">
                     <strong>Keep this code private.</strong> WhoSabi will never ask you to share it with anyone, including our team.
                   </td>
                 </tr>
               </table>
 
-              <p style="margin:24px 0 0; font-size:13px; line-height:1.6; color:#7A7D90;">
+              <p style="margin:24px 0 0; font-size:13px; line-height:1.6; color:#6B6E78;">
                 Didn’t create a WhoSabi account? You can safely ignore this email and nothing will happen.
               </p>
 
@@ -81,11 +83,11 @@
 
           <!-- Footer -->
           <tr>
-            <td bgcolor="#EEF0FA" align="center" style="background-color:#EEF0FA; border-radius:0 0 20px 20px; padding:24px 32px; font-family:Arial, Helvetica, sans-serif; border:1px solid #DDE1F5; border-top:none;">
-              <p style="margin:0; font-size:13px; font-weight:bold; color:#26358A;">
+            <td bgcolor="#FFFFFF" align="center" style="background-color:#FFFFFF; border:1px solid #E4E5E9; border-top:2px solid #ADB0B8; border-radius:0 0 20px 20px; padding:22px 32px; font-family:Arial, Helvetica, sans-serif;">
+              <p style="margin:0; font-size:13px; font-weight:bold; color:#E61E3A;">
                 Skilled people, found fast.
               </p>
-              <p style="margin:6px 0 0; font-size:12px; color:#7A7D90;">
+              <p style="margin:6px 0 0; font-size:12px; color:#6B6E78;">
                 &copy; <%= new Date().getFullYear() %> WhoSabi. All rights reserved.
               </p>
             </td>
